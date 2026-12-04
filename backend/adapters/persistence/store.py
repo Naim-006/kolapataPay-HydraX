@@ -50,13 +50,23 @@ class PostgresAuditStore:
         self._session_factory = session_factory
 
     def append_event_in_session(self, session: Session, event: DomainEvent, *, emit_outbox: bool = True) -> DomainEvent:
-        max_seq = session.scalar(
+        db_max = session.scalar(
             select(func.coalesce(func.max(DomainEventRow.sequence_no), 0)).where(
                 DomainEventRow.stream_type == event.stream_type,
                 DomainEventRow.stream_id == event.stream_id,
             )
         )
-        next_seq = int(max_seq or 0) + 1
+        pending_max = max(
+            (
+                int(obj.sequence_no or 0)
+                for obj in session.new
+                if isinstance(obj, DomainEventRow)
+                and obj.stream_type == event.stream_type
+                and obj.stream_id == event.stream_id
+            ),
+            default=0,
+        )
+        next_seq = max(int(db_max or 0), pending_max) + 1
         occurred_utc = ensure_utc(event.occurred_at)
         now = datetime.now(timezone.utc)
         row = DomainEventRow(

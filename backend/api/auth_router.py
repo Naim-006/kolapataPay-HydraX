@@ -175,8 +175,10 @@ def refresh(
     now = datetime.now(timezone.utc)
     ip, ua = _client_meta(request)
 
-    raw_token = request.cookies.get(COOKIE_SPEC.refresh_cookie_name) or (
-        payload.refresh_token if payload else None
+    raw_token = (
+        payload.refresh_token
+        if payload and payload.refresh_token
+        else request.cookies.get(COOKIE_SPEC.refresh_cookie_name)
     )
     if not raw_token:
         return error_response(401, "REFRESH_TOKEN_MISSING", "No refresh token was provided.")
