@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
@@ -16,7 +17,10 @@ from backend.adapters.changes import create_change_event_adapter
 from backend.adapters.persistence.orm import (
     AgentRunRow,
     AgentTrajectoryStepRow,
+    AttributionRow,
+    ChangeEventRow,
     DomainEventRow,
+    EvidenceItemRow,
     IncidentRow,
 )
 from backend.adapters.persistence.store import PostgresAuditStore
@@ -24,7 +28,8 @@ from backend.adapters.reasoning import create_reasoning_adapter
 from backend.adapters.telemetry import create_telemetry_adapters
 from backend.agent.loop import AgentBudgetConfig, AgentRunRequest, BoundedAgentLoop
 from backend.agent.tool_registry import ToolExecutionContext
-from backend.application.fixture_loader import resolve_fixture_path
+from backend.api.deps import get_circuit_breakers
+from backend.application.fixture_loader import load_fixture_bundle, parse_telemetry_bundle, resolve_fixture_path
 from backend.auth.dependencies import AuthenticatedUser, get_db, require_perm
 from backend.config import get_settings
 from backend.domain.models import DomainEvent, NotFoundDomainError, format_bst
@@ -121,6 +126,7 @@ class AgentRunBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     reasoning_mode: Literal["rules", "llm", "fault"] | None = None
+    telemetry_mode: Literal["fixture", "live"] | None = None
     service: str = "payments-api"
     fixture_path: str | None = None
     fault_id: str | None = None
@@ -180,15 +186,24 @@ def run_agent_for_incident(
     )
 
     fix_path = Path(body.fixture_path) if body.fixture_path else None
+    fixture_bundle: dict[str, Any] | None = None
     if fix_path is None and db_incident is not None and db_incident.scenario_ref:
         ref = db_incident.scenario_ref.strip()
         try:
             if ref.lower().startswith("variant-"):
                 fix_path = resolve_fixture_path(settings.fixtures_dir, "", variant=ref)
+                fixture_bundle = load_fixture_bundle(settings.fixtures_dir, "", variant=ref, corrected=True)
             else:
                 fix_path = resolve_fixture_path(settings.fixtures_dir, ref, corrected=True)
+                fixture_bundle = load_fixture_bundle(settings.fixtures_dir, ref, corrected=True)
         except NotFoundDomainError:
             fix_path = None
+            fixture_bundle = None
+    elif fix_path is not None and fix_path.exists():
+        try:
+            fixture_bundle = parse_telemetry_bundle(json.loads(fix_path.read_text(encoding="utf-8")))
+        except Exception:
+            fixture_bundle = None
 
     resolved_service = (
         db_incident.service
@@ -196,9 +211,58 @@ def run_agent_for_incident(
         else body.service
     )
 
-    metrics, logs, traces = create_telemetry_adapters(settings, fixture_path=fix_path)
+    breakers = get_circuit_breakers(request)
+    llm_breaker_key = f"llm-{settings.llm_provider.lower()}"
+    metrics, logs, traces = create_telemetry_adapters(
+        settings,
+        fixture_path=fix_path,
+        mode=body.telemetry_mode,
+        prometheus_breaker=breakers.get("prometheus"),
+        loki_breaker=breakers.get("loki"),
+        tempo_breaker=breakers.get("tempo"),
+    )
     changes = create_change_event_adapter(settings, fixture_path=fix_path)
-    reasoning = create_reasoning_adapter(settings, mode=body.reasoning_mode, fault_id=body.fault_id)
+    reasoning = create_reasoning_adapter(
+        settings,
+        mode=body.reasoning_mode,
+        fault_id=body.fault_id,
+        circuit_breaker=breakers.get(llm_breaker_key),
+    )
+
+    untrusted_texts: list[str] = []
+    missing_evidence: list[str] = []
+    if fixture_bundle is not None:
+        untrusted_texts.extend(lg.message for lg in fixture_bundle.get("logs", []) if getattr(lg, "message", ""))
+        untrusted_texts.extend(ch.message for ch in fixture_bundle.get("changes", []) if getattr(ch, "message", ""))
+        if not fixture_bundle.get("logs") and not fixture_bundle.get("spans"):
+            missing_evidence.append("missing_telemetry_logs_and_traces")
+
+    if db_incident is not None:
+        try:
+            ev_rows = session.scalars(
+                select(EvidenceItemRow).where(EvidenceItemRow.incident_id == db_incident.id)
+            ).all()
+            for ev in ev_rows:
+                if ev.summary:
+                    untrusted_texts.append(ev.summary)
+            ch_rows = session.scalars(
+                select(ChangeEventRow).where(ChangeEventRow.incident_id == db_incident.id)
+            ).all()
+            for ch in ch_rows:
+                msg = str((ch.raw_payload or {}).get("message", ""))
+                if msg:
+                    untrusted_texts.append(msg)
+            attr_row = session.scalar(
+                select(AttributionRow)
+                .where(AttributionRow.incident_id == db_incident.id)
+                .order_by(AttributionRow.created_at.desc())
+            )
+            if attr_row and attr_row.abstained and attr_row.missing_evidence:
+                for me in attr_row.missing_evidence:
+                    if str(me) not in missing_evidence:
+                        missing_evidence.append(str(me))
+        except SQLAlchemyError:
+            session.rollback()
 
     req = AgentRunRequest(
         incident_id=parsed_id,
@@ -214,9 +278,22 @@ def run_agent_for_incident(
         traces=traces,
         changes=changes,
         autonomy_level=autonomy,
+        **(
+            {"window_start": fixture_bundle["start_dt"], "window_end": fixture_bundle["end_dt"]}
+            if fixture_bundle is not None
+            else {}
+        ),
     )
     loop = BoundedAgentLoop(reasoning)
-    summary = loop.run(req, ctx, service=resolved_service, incident_key=str(parsed_id), fault_id=body.fault_id)
+    summary = loop.run(
+        req,
+        ctx,
+        service=resolved_service,
+        incident_key=str(parsed_id),
+        untrusted_texts=untrusted_texts or None,
+        missing_evidence=missing_evidence or None,
+        fault_id=body.fault_id,
+    )
     policy.trajectories[str(parsed_id)] = summary.trajectory
 
     now = datetime.now(timezone.utc)
@@ -256,6 +333,30 @@ def run_agent_for_incident(
                     )
                 )
             store = PostgresAuditStore(request.app.state.session_factory)
+            if summary.tainted_inputs:
+                store.append_event_in_session(
+                    session,
+                    DomainEvent(
+                        stream_type="incident",
+                        stream_id=db_incident.id,
+                        event_type="prompt_injection_detected",
+                        actor=user.email,
+                        actor_role=user.role.value,
+                        payload={"run_id": str(summary.run_id), "source": "agent_run"},
+                        occurred_at=now,
+                    ),
+                    emit_outbox=False,
+                )
+            if summary.degraded_mode:
+                br = dict(db_incident.blast_radius or {})
+                ctx_meta = dict(br.get("context") or {})
+                ctx_meta["degraded_mode"] = True
+                reasons = list(ctx_meta.get("degraded_reasons") or [])
+                if "LLM or telemetry adapter fell back to degraded mode during agent investigation." not in reasons:
+                    reasons.append("LLM or telemetry adapter fell back to degraded mode during agent investigation.")
+                ctx_meta["degraded_reasons"] = reasons
+                br["context"] = ctx_meta
+                db_incident.blast_radius = br
             store.append_event_in_session(
                 session,
                 DomainEvent(
@@ -270,6 +371,8 @@ def run_agent_for_incident(
                         "status": summary.status,
                         "total_steps": summary.total_steps,
                         "halt_reason": summary.halt_reason,
+                        "degraded_mode": summary.degraded_mode,
+                        "tainted_inputs": summary.tainted_inputs,
                     },
                     occurred_at=now,
                 ),

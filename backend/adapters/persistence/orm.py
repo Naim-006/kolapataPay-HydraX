@@ -407,3 +407,20 @@ class LoginAuditLogRow(Base):
     user_agent: Mapped[str | None] = mapped_column(String(256), nullable=True)
     detail: Mapped[str] = mapped_column(String(256), nullable=False, default="")
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)
+
+
+# 13. Simulated GitOps Repository State (infra/mesh)
+class GitOpsConfigStateRow(Base):
+    __tablename__ = "gitops_config_states"
+    __table_args__ = (Index("ix_gitops_object", "object_kind", "object_name"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    repo_path: Mapped[str] = mapped_column(String(256), unique=True, nullable=False)
+    object_kind: Mapped[str] = mapped_column(String(64), nullable=False)
+    object_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    config_data: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    config_yaml: Mapped[str] = mapped_column(Text, nullable=False)
+    last_commit_sha: Mapped[str] = mapped_column(String(64), nullable=False)
+    last_pr_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    updated_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)

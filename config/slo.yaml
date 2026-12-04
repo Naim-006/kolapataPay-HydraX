@@ -77,6 +77,11 @@ exclusions:
     description: "Exclude internal retry attempts (attempt_number > 1); charge user-visible outcome"
     match:
       attempt_number_gt: 1
+  - id: off-edge-service
+    enabled: true
+    description: "Exclude internal off-edge services (settlement, notification, fx-rates-cache) from edge SLI"
+    match:
+      service_not_in_edge: true
 
 burn_rate_ladder:
   - tier: 1

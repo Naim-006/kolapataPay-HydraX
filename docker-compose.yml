@@ -28,7 +28,7 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-chabagan}:${POSTGRES_PASSWORD:-chabagan_local_dev}@postgres:5432/${POSTGRES_DB:-chabagan_ops}
       TELEMETRY_ADAPTER: ${TELEMETRY_ADAPTER:-fixture}
       REASONING_ADAPTER: ${REASONING_ADAPTER:-rules}
-      REMEDIATION_ADAPTER: ${REMEDIATION_ADAPTER:-simulated}
+      REMEDIATION_ADAPTER: ${REMEDIATION_ADAPTER:-gitops}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-gemini-flash-lite-latest}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-chabagan-local-dev-jwt-secret-change-in-prod-2026}
@@ -62,7 +62,7 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-chabagan}:${POSTGRES_PASSWORD:-chabagan_local_dev}@postgres:5432/${POSTGRES_DB:-chabagan_ops}
       TELEMETRY_ADAPTER: ${TELEMETRY_ADAPTER:-fixture}
       REASONING_ADAPTER: ${REASONING_ADAPTER:-rules}
-      REMEDIATION_ADAPTER: ${REMEDIATION_ADAPTER:-simulated}
+      REMEDIATION_ADAPTER: ${REMEDIATION_ADAPTER:-gitops}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-gemini-flash-lite-latest}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-chabagan-local-dev-jwt-secret-change-in-prod-2026}
@@ -98,7 +98,7 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-chabagan}:${POSTGRES_PASSWORD:-chabagan_local_dev}@postgres:5432/${POSTGRES_DB:-chabagan_ops}
       TELEMETRY_ADAPTER: ${TELEMETRY_ADAPTER:-fixture}
       REASONING_ADAPTER: ${REASONING_ADAPTER:-rules}
-      REMEDIATION_ADAPTER: ${REMEDIATION_ADAPTER:-simulated}
+      REMEDIATION_ADAPTER: ${REMEDIATION_ADAPTER:-gitops}
       OTEL_ENABLED: ${OTEL_ENABLED:-false}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     command: ["python", "-m", "backend.entrypoints.worker"]

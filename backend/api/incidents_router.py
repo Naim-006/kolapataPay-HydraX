@@ -11,7 +11,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.adapters.persistence.orm import (
+    ChangeEventRow,
     DomainEventRow,
+    GitOpsConfigStateRow,
     RemediationActionRow,
     RemediationPlanRow,
 )
@@ -21,12 +23,15 @@ from backend.auth.dependencies import AuthenticatedUser, get_db, require_perm
 from backend.auth.rbac import require_permission
 from backend.domain.models import (
     AutonomyLevel,
+    ChangeEventRecord,
     IncidentStatus,
     NotFoundDomainError,
     ReviewStatus,
     Severity,
+    ensure_utc,
     format_bst,
 )
+from backend.domain.safety_gate import SafetyContext, evaluate_safety_chain
 
 router = APIRouter(tags=["incidents"])
 
@@ -176,13 +181,71 @@ def create_plan(
     now_utc = svc._clock.now_utc()
     with session.begin():
         inc = svc._store.resolve_incident_row(session, incident_id)
+        changes = list(
+            session.scalars(select(ChangeEventRow).where(ChangeEventRow.incident_id == inc.id)).all()
+        )
+        change_records = [
+            ChangeEventRecord(
+                id=c.change_ref,
+                source=c.source,
+                object_kind=c.object_kind,
+                object_name=c.object_name,
+                field=c.field,
+                previous_value=c.previous_value,
+                current_value=c.current_value,
+                commit_sha=c.commit_sha,
+                author=c.author,
+                merged_by=c.merged_by,
+                service_account=c.service_account,
+                committed_at=ensure_utc(c.committed_at),
+                message=str((c.raw_payload or {}).get("message", "")),
+                is_emergency=c.is_emergency,
+                change_record_id=c.change_record_id,
+            )
+            for c in changes
+        ]
+        target_ref = str((payload.parameters or {}).get("change_event", ""))
+        target_ch = next((c for c in change_records if c.id == target_ref), None)
+        ctx_meta = (inc.blast_radius or {}).get("context") or {}
+        eval_now = ensure_utc(ctx_meta["decision_time"]) if ctx_meta.get("decision_time") else now_utc
+        ks_row = session.scalar(
+            select(DomainEventRow)
+            .where(
+                DomainEventRow.stream_type == "platform_policy",
+                DomainEventRow.event_type == "kill_switch_updated",
+            )
+            .order_by(DomainEventRow.sequence_no.desc())
+        )
+        global_ks = bool((ks_row.payload or {}).get("active", False)) if ks_row else False
+        gate = evaluate_safety_chain(
+            SafetyContext(
+                action_type=payload.action_type,
+                target=payload.target,
+                idempotency_key=payload.idempotency_key,
+                is_idempotent=payload.action_type in {"retry_with_backoff", "refresh", "circuit_break_single_route", "load_shed"},
+                is_reversible=True,
+                dry_run=False,
+                now_utc=eval_now,
+                incident_autonomy=AutonomyLevel(inc.autonomy_level),
+                kill_switch_active=(inc.autonomy_level == AutonomyLevel.L0.value or global_ks),
+                has_human_approval=False,
+                approved_by=None,
+                target_change=target_ch,
+                all_target_changes=change_records,
+                controllers=list(ctx_meta.get("controllers") or []),
+                sync_windows=list(ctx_meta.get("sync_windows") or []),
+            )
+        )
         plan = RemediationPlanRow(
             incident_id=inc.id,
             ladder_step=payload.ladder_step,
             ladder_rank=1,
-            safety_verdicts=[],
-            blocked_by_guard=None,
-            status="PROPOSED",
+            safety_verdicts=[
+                {"guard": v.guard_name, "passed": v.passed, "reason": v.reason, "details": v.details}
+                for v in gate.verdicts
+            ],
+            blocked_by_guard=gate.blocked_by_guard,
+            status="BLOCKED" if gate.blocked_by_guard in {"self_heal_ownership", "REVERT_CONFLICT"} else "PROPOSED",
             created_at=now_utc,
         )
         session.add(plan)
@@ -205,6 +268,31 @@ def create_plan(
         )
         session.add(action)
     return svc.get_incident_detail(incident_id)
+
+
+@router.get("/gitops/configs")
+def list_gitops_configs(
+    session: Session = Depends(get_db),
+    _user: AuthenticatedUser = Depends(require_perm("incidents:read")),
+) -> dict[str, Any]:
+    rows = session.scalars(select(GitOpsConfigStateRow).order_by(GitOpsConfigStateRow.updated_at.desc())).all()
+    return {
+        "count": len(rows),
+        "configs": [
+            {
+                "repo_path": r.repo_path,
+                "object_kind": r.object_kind,
+                "object_name": r.object_name,
+                "config_data": r.config_data,
+                "config_yaml": r.config_yaml,
+                "last_commit_sha": r.last_commit_sha,
+                "last_pr_ref": r.last_pr_ref,
+                "updated_by": r.updated_by,
+                "updated_at_bst": format_bst(r.updated_at),
+            }
+            for r in rows
+        ],
+    }
 
 
 @router.post("/incidents/{incident_id}/approvals")

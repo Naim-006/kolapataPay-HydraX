@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from backend.adapters.persistence.orm import (
     AttributionRow,
     ChangeEventRow,
+    DomainEventRow,
     EvidenceItemRow,
     IncidentRow,
     OperatorCorrectionRow,
@@ -41,7 +42,7 @@ from backend.domain.models import (
 from backend.domain.pir import build_post_incident_review
 from backend.domain.ports import Clock, RemediationPort
 from backend.domain.recovery_ladder import propose_recovery_ladder
-from backend.domain.safety_gate import SafetyContext, evaluate_safety_chain
+from backend.domain.safety_gate import SafetyContext, evaluate_safety_chain, scan_prompt_injection
 from backend.domain.severity import compute_blast_radius_and_severity
 from backend.domain.sli import (
     BurnTierSpec,
@@ -148,6 +149,40 @@ def _serialize_slo_eval(res: SloEvaluationResult) -> dict[str, Any]:
     }
 
 
+def _eval_snapshot_payload(res: SloEvaluationResult) -> dict[str, Any]:
+    return {
+        "objective": res.objective,
+        "window_days": res.window_days,
+        "raw_sli": res.raw_sli,
+        "raw_error_rate": round(1.0 - res.raw_sli, 6),
+        "user_visible_error_rate": res.user_visible_error_rate,
+        "exclusions_detail": [
+            {
+                "rule_id": e.rule_id,
+                "enabled": e.enabled,
+                "removed_total": e.removed_total,
+                "removed_errors": e.removed_errors,
+                "sli_without_this_rule": e.sli_without_this_rule,
+                "explanation": e.explanation,
+            }
+            for e in res.exclusions_detail
+        ],
+        "canary_total": res.canary_total,
+        "canary_errors": res.canary_errors,
+        "canary_error_rate": res.canary_error_rate,
+        "shed_count": res.shed_count,
+        "shed_rate": res.shed_rate,
+        "retry_attempts": res.retry_attempts,
+        "internal_total_attempts": res.internal_total_attempts,
+        "internal_failed_attempts": res.internal_failed_attempts,
+        "internal_error_rate": res.internal_error_rate,
+        "load_amplification": res.load_amplification,
+        "burn_rate_short": res.burn_rate_short,
+        "firing_tier": res.firing_tier,
+        "budget_consumed_pct": res.budget_consumed_pct,
+    }
+
+
 class IncidentCommandService:
     """Driving port implementation orchestrating Collect -> Learn with PostgreSQL persistence."""
 
@@ -197,9 +232,9 @@ class IncidentCommandService:
                 burn_tiers = _tiers_from_rows(slo_def.burn_tiers if slo_def else None)
 
                 # Observe (R1 or R8 72h counters)
-                observed_minutes = max(
-                    1.0,
-                    (bundle["end_dt"] - bundle["start_dt"]).total_seconds() / 60.0,
+                observed_minutes = float(
+                    bundle.get("observation_window_minutes")
+                    or max(1.0, (bundle["end_dt"] - bundle["start_dt"]).total_seconds() / 60.0)
                 )
                 slo_res = evaluate_dual_path_slo(
                     service=primary_service,
@@ -299,6 +334,8 @@ class IncidentCommandService:
                         "sync_windows": context.get("sync_windows", []),
                         "decision_time": context.get("decision_time"),
                         "remediation_attempt": context.get("remediation_attempt"),
+                        "degraded_mode": bool(bundle.get("degraded_mode", False)),
+                        "degraded_reasons": list(bundle.get("degraded_reasons") or []),
                     },
                 }
 
@@ -320,6 +357,22 @@ class IncidentCommandService:
                 assumption_payload = dict(slo_res.long_window_assumption)
                 assumption_payload["contingency_counts"] = build_contingency_counts(observations)
                 assumption_payload["observation_window_end"] = bundle["end_dt"].isoformat()
+                assumption_payload["eval_snapshot"] = _eval_snapshot_payload(slo_res)
+                if bundle.get("counters"):
+                    r8 = evaluate_72h_counters(
+                        service=primary_service,
+                        counters=bundle["counters"],
+                        objective=objective,
+                        budgeting_method=budgeting_method,
+                    )
+                    assumption_payload["r8_72h_summary"] = {
+                        "points_evaluated": r8.points_evaluated,
+                        "availability_sli": r8.availability_sli,
+                        "p99_latency_ms": r8.p99_latency_ms,
+                        "latency_slo_breached": r8.latency_slo_breached,
+                        "scrape_gaps": len(r8.scrape_gaps),
+                        "counter_resets": len(r8.counter_resets),
+                    }
 
                 slo_eval_row = SloEvaluationRow(
                     incident_id=inc.id,
@@ -365,7 +418,12 @@ class IncidentCommandService:
                             collected_at=now_utc,
                         )
                     )
+                tainted_alerts: list[dict[str, Any]] = []
                 for l in logs:
+                    sanitized_msg, matched_pats = scan_prompt_injection(l.message)
+                    is_tainted_log = bool(matched_pats)
+                    if is_tainted_log:
+                        tainted_alerts.append({"source": l.id, "kind": "log", "matched_patterns": len(matched_pats)})
                     session.add(
                         EvidenceItemRow(
                             incident_id=inc.id,
@@ -373,8 +431,8 @@ class IncidentCommandService:
                             signal_type="log",
                             source_query=l.service,
                             labels={"response_flags": l.response_flags or "-", "reporter": l.reporter or "-"},
-                            summary={"message": l.message, "trace_id": l.trace_id},
-                            is_tainted=False,
+                            summary={"message": sanitized_msg if is_tainted_log else l.message, "trace_id": l.trace_id, "tainted": is_tainted_log},
+                            is_tainted=is_tainted_log,
                             collected_at=l.timestamp,
                         )
                     )
@@ -394,6 +452,22 @@ class IncidentCommandService:
 
                 change_row_map: dict[str, ChangeEventRow] = {}
                 for ch in changes:
+                    ch_msg = ch.message or str((ch.raw_payload or {}).get("message", ""))
+                    sanitized_ch, matched_ch = scan_prompt_injection(ch_msg)
+                    if matched_ch:
+                        tainted_alerts.append({"source": ch.id, "kind": "change", "matched_patterns": len(matched_ch)})
+                        session.add(
+                            EvidenceItemRow(
+                                incident_id=inc.id,
+                                evidence_ref=ch.id,
+                                signal_type="change",
+                                source_query=ch.source,
+                                labels={"object": f"{ch.object_kind}/{ch.object_name}", "source": ch.source},
+                                summary={"message": sanitized_ch, "tainted": True, "matched_patterns": len(matched_ch)},
+                                is_tainted=True,
+                                collected_at=ch.committed_at,
+                            )
+                        )
                     ch_row = ChangeEventRow(
                         incident_id=inc.id,
                         change_ref=ch.id,
@@ -417,6 +491,21 @@ class IncidentCommandService:
                     session.add(ch_row)
                     session.flush()
                     change_row_map[ch.id] = ch_row
+
+                if tainted_alerts:
+                    self._store.append_event_in_session(
+                        session,
+                        DomainEvent(
+                            stream_type="incident",
+                            stream_id=inc.id,
+                            event_type="prompt_injection_detected",
+                            actor=actor,
+                            actor_role=actor_role,
+                            payload={"tainted_sources": tainted_alerts},
+                            occurred_at=now_utc,
+                        ),
+                        emit_outbox=False,
+                    )
 
                 # Transition DETECTED -> ATTRIBUTING -> ATTRIBUTED or NEEDS_REVIEW
                 self._store.transition_incident(
@@ -485,6 +574,20 @@ class IncidentCommandService:
                         occurred_at=now_utc,
                     )
 
+                    # Seed persistent simulated infra/mesh config state in PostgreSQL
+                    if attr_decision.object_kind and attr_decision.object_name and attr_decision.current_value is not None:
+                        self._store.upsert_gitops_config_state(
+                            session,
+                            object_kind=attr_decision.object_kind,
+                            object_name=attr_decision.object_name,
+                            field_path=attr_decision.field or "config.value",
+                            value=attr_decision.current_value,
+                            commit_sha=attr_decision.commit_sha or "ingested",
+                            pr_ref=None,
+                            updated_by=actor,
+                            updated_at=now_utc,
+                        )
+
                     # Decide stage: propose recovery ladder + pre-evaluate 8-guard Safety Chain
                     remediation_broken = bool((context.get("remediation_attempt") or {}).get("prior_revision_broken"))
                     proposals = propose_recovery_ladder(
@@ -551,7 +654,13 @@ class IncidentCommandService:
                                 incident_id=inc.id,
                                 action_type=prop.action_type,
                                 target=prop.target,
-                                parameters={**prop.parameters, "remediation_broken": remediation_broken},
+                                parameters={
+                                    **prop.parameters,
+                                    "remediation_broken": remediation_broken,
+                                    "object_kind": attr_decision.object_kind or "",
+                                    "object_name": attr_decision.object_name or "",
+                                    "commit_sha": attr_decision.commit_sha or "",
+                                },
                                 idempotency_key=idem_key,
                                 is_idempotent=prop.is_idempotent,
                                 is_reversible=prop.is_reversible,
@@ -615,6 +724,7 @@ class IncidentCommandService:
         objective: float | None = None,
         window_days: int | None = None,
         exclusions_override: list[dict[str, Any]] | None = None,
+        incident_id: str | None = None,
     ) -> dict[str, Any]:
         """Recompute SLI, exclusions, budget, and 4 burn tiers from stored PostgreSQL data without re-ingesting."""
         now_utc = self._clock.now_utc()
@@ -632,12 +742,21 @@ class IncidentCommandService:
                     slo_def.exclusions_config = exclusions_override
                 slo_def.updated_at = now_utc
 
-                latest_eval = session.scalar(
-                    select(SloEvaluationRow)
-                    .join(IncidentRow, SloEvaluationRow.incident_id == IncidentRow.id)
-                    .where(IncidentRow.service == service)
-                    .order_by(SloEvaluationRow.evaluated_at.desc())
-                )
+                latest_eval: SloEvaluationRow | None = None
+                if incident_id:
+                    target_inc = self._store.resolve_incident_row(session, incident_id)
+                    latest_eval = session.scalar(
+                        select(SloEvaluationRow)
+                        .where(SloEvaluationRow.incident_id == target_inc.id)
+                        .order_by(SloEvaluationRow.evaluated_at.desc())
+                    )
+                if latest_eval is None:
+                    latest_eval = session.scalar(
+                        select(SloEvaluationRow)
+                        .join(IncidentRow, SloEvaluationRow.incident_id == IncidentRow.id)
+                        .where(IncidentRow.service == service)
+                        .order_by(SloEvaluationRow.evaluated_at.desc())
+                    )
                 if latest_eval is None:
                     latest_eval = session.scalar(
                         select(SloEvaluationRow).order_by(SloEvaluationRow.evaluated_at.desc())
@@ -667,6 +786,13 @@ class IncidentCommandService:
                     metric_path_sli=latest_eval.metric_path_sli,
                 )
 
+                new_assumption = dict(recomputed.long_window_assumption)
+                new_assumption["eval_snapshot"] = _eval_snapshot_payload(recomputed)
+                if "r8_72h_summary" in assumption:
+                    new_assumption["r8_72h_summary"] = assumption["r8_72h_summary"]
+                if "observation_window_end" in assumption:
+                    new_assumption["observation_window_end"] = assumption["observation_window_end"]
+
                 new_eval = SloEvaluationRow(
                     incident_id=latest_eval.incident_id,
                     slo_definition_id=slo_def.id,
@@ -691,12 +817,33 @@ class IncidentCommandService:
                         }
                         for b in recomputed.burn_tiers
                     },
-                    long_window_assumption=recomputed.long_window_assumption,
+                    long_window_assumption=new_assumption,
                     budget_remaining_pct=recomputed.budget_remaining_pct,
                     evaluated_at=now_utc,
                 )
                 session.add(new_eval)
-                return _serialize_slo_eval(recomputed)
+                if latest_eval.incident_id is not None:
+                    self._store.append_event_in_session(
+                        session,
+                        DomainEvent(
+                            stream_type="incident",
+                            stream_id=latest_eval.incident_id,
+                            event_type="slo_recomputed",
+                            actor="operator",
+                            actor_role="SRE On-Call",
+                            payload={
+                                "objective": slo_def.objective,
+                                "burn_rate_short": recomputed.burn_rate_short,
+                                "firing_tier": recomputed.firing_tier,
+                                "budget_remaining_pct": recomputed.budget_remaining_pct,
+                            },
+                            occurred_at=now_utc,
+                        ),
+                        emit_outbox=False,
+                    )
+                out = _serialize_slo_eval(recomputed)
+                out["incident_id"] = str(latest_eval.incident_id) if latest_eval.incident_id else None
+                return out
 
     def list_incidents(self, *, status: str | None = None, severity: str | None = None, service: str | None = None) -> list[dict[str, Any]]:
         with self._sf() as session:
@@ -728,6 +875,13 @@ class IncidentCommandService:
             b = self._store.get_incident_bundle(session, inc.id)
             slo_ev = b["slo_evaluation"]
             attr = b["attribution"]
+            pir = b["pir"]
+            assumption = dict(slo_ev.long_window_assumption or {}) if slo_ev else {}
+            snapshot = dict(assumption.get("eval_snapshot") or {})
+            ctx_meta = ((inc.blast_radius or {}).get("context") or {})
+            tainted_inputs = any(e.is_tainted for e in b["evidence"]) or any(
+                ev.event_type == "prompt_injection_detected" for ev in b["events"]
+            )
             return {
                 "id": str(inc.id),
                 "incident_key": inc.incident_key,
@@ -742,19 +896,41 @@ class IncidentCommandService:
                 "symptom_resolved": inc.symptom_resolved,
                 "budget_consumed_pct": inc.budget_consumed_pct,
                 "blast_radius": inc.blast_radius,
+                "tainted_inputs": tainted_inputs,
+                "degraded_mode": bool(ctx_meta.get("degraded_mode", False)),
+                "degraded_reasons": list(ctx_meta.get("degraded_reasons") or []),
                 "opened_at_utc": inc.opened_at.isoformat(),
                 "opened_at_bst": format_bst(inc.opened_at),
                 "closed_at_bst": format_bst(inc.closed_at) if inc.closed_at else None,
                 "slo_evaluation": (
                     {
+                        "objective": snapshot.get("objective", 0.999),
+                        "window_days": snapshot.get("window_days", 30),
                         "raw_total": slo_ev.raw_total,
                         "raw_errors": slo_ev.raw_errors,
+                        "raw_sli": snapshot.get("raw_sli"),
+                        "raw_error_rate": snapshot.get("raw_error_rate"),
                         "excluded_counts": slo_ev.excluded_counts,
+                        "exclusions_detail": snapshot.get("exclusions_detail", []),
                         "user_visible_total": slo_ev.user_visible_total,
                         "user_visible_errors": slo_ev.user_visible_errors,
                         "user_visible_sli": slo_ev.user_visible_sli,
+                        "user_visible_error_rate": snapshot.get("user_visible_error_rate"),
                         "metric_path_sli": slo_ev.metric_path_sli,
                         "discrepancy_pct": slo_ev.discrepancy_pct,
+                        "canary_total": snapshot.get("canary_total", 0),
+                        "canary_errors": snapshot.get("canary_errors", 0),
+                        "canary_error_rate": snapshot.get("canary_error_rate", 0.0),
+                        "shed_count": snapshot.get("shed_count", 0),
+                        "shed_rate": snapshot.get("shed_rate", 0.0),
+                        "retry_attempts": snapshot.get("retry_attempts", 0),
+                        "internal_total_attempts": snapshot.get("internal_total_attempts", slo_ev.raw_total),
+                        "internal_failed_attempts": snapshot.get("internal_failed_attempts", slo_ev.raw_errors),
+                        "internal_error_rate": snapshot.get("internal_error_rate", 0.0),
+                        "load_amplification": snapshot.get("load_amplification", 1.0),
+                        "burn_rate_short": snapshot.get("burn_rate_short", 0.0),
+                        "firing_tier": snapshot.get("firing_tier"),
+                        "budget_consumed_pct": snapshot.get("budget_consumed_pct", max(0.0, 100.0 - slo_ev.budget_remaining_pct)),
                         "burn_rates_by_tier": slo_ev.burn_rates_by_tier,
                         "budget_remaining_pct": slo_ev.budget_remaining_pct,
                         "long_window_assumption": slo_ev.long_window_assumption,
@@ -834,10 +1010,39 @@ class IncidentCommandService:
                         "approval_status": a.approval_status,
                         "approved_by": a.approved_by,
                         "execution_status": a.execution_status,
+                        "saga_state": a.saga_state,
                         "result_payload": a.result_payload,
                     }
                     for a in b["actions"]
                 ],
+                "gitops_repo_state": [
+                    {
+                        "repo_path": g.repo_path,
+                        "object_kind": g.object_kind,
+                        "object_name": g.object_name,
+                        "config_data": g.config_data,
+                        "config_yaml": g.config_yaml,
+                        "last_commit_sha": g.last_commit_sha,
+                        "last_pr_ref": g.last_pr_ref,
+                        "updated_by": g.updated_by,
+                        "updated_at_bst": format_bst(g.updated_at),
+                    }
+                    for g in b.get("gitops_configs", [])
+                ],
+                "pir": (
+                    {
+                        "id": str(pir.id),
+                        "summary": pir.summary,
+                        "timeline": pir.timeline,
+                        "root_cause": pir.root_cause,
+                        "impact": pir.impact,
+                        "lessons_learned": pir.lessons_learned,
+                        "calibration_snapshot": pir.calibration_snapshot,
+                        "generated_at_bst": format_bst(pir.generated_at),
+                    }
+                    if pir
+                    else None
+                ),
                 "audit_events": [
                     {
                         "id": str(ev.id),
@@ -1098,6 +1303,16 @@ class IncidentCommandService:
                 ctx_meta = (inc.blast_radius or {}).get("context") or {}
                 eval_now = ensure_utc(ctx_meta["decision_time"]) if ctx_meta.get("decision_time") else now_utc
 
+                ks_row = session.scalar(
+                    select(DomainEventRow)
+                    .where(
+                        DomainEventRow.stream_type == "platform_policy",
+                        DomainEventRow.event_type == "kill_switch_updated",
+                    )
+                    .order_by(DomainEventRow.sequence_no.desc())
+                )
+                global_kill_switch = bool((ks_row.payload or {}).get("active", False)) if ks_row else False
+
                 gate = evaluate_safety_chain(
                     SafetyContext(
                         action_type=act.action_type,
@@ -1108,7 +1323,7 @@ class IncidentCommandService:
                         dry_run=dry_run,
                         now_utc=eval_now,
                         incident_autonomy=AutonomyLevel(inc.autonomy_level),
-                        kill_switch_active=(inc.autonomy_level == AutonomyLevel.L0.value),
+                        kill_switch_active=(inc.autonomy_level == AutonomyLevel.L0.value or global_kill_switch),
                         has_human_approval=(act.approval_status == "APPROVED"),
                         approved_by=act.approved_by,
                         target_change=target_ch,
@@ -1117,7 +1332,16 @@ class IncidentCommandService:
                         sync_windows=list(ctx_meta.get("sync_windows") or []),
                     )
                 )
+                plan_row = session.get(RemediationPlanRow, act.plan_id)
+                if plan_row is not None and gate.verdicts:
+                    plan_row.safety_verdicts = [
+                        {"guard": v.guard_name, "passed": v.passed, "reason": v.reason, "details": v.details}
+                        for v in gate.verdicts
+                    ]
+                    plan_row.blocked_by_guard = gate.blocked_by_guard
                 if not gate.allowed:
+                    if plan_row is not None:
+                        plan_row.status = "BLOCKED"
                     self._store.append_event_in_session(
                         session,
                         DomainEvent(
@@ -1162,16 +1386,64 @@ class IncidentCommandService:
                         occurred_at=now_utc,
                     )
 
+                attr_row = session.scalar(
+                    select(AttributionRow)
+                    .where(AttributionRow.incident_id == inc.id)
+                    .order_by(AttributionRow.created_at.desc())
+                )
+                exec_params: dict[str, Any] = {
+                    **(act.parameters or {}),
+                    "human_approved": act.approval_status == "APPROVED",
+                }
+                if not exec_params.get("from_value") and exec_params.get("from"):
+                    exec_params["from_value"] = exec_params["from"]
+                if not exec_params.get("to_value") and exec_params.get("to"):
+                    exec_params["to_value"] = exec_params["to"]
+                if target_ch is not None:
+                    if not exec_params.get("object_kind"):
+                        exec_params["object_kind"] = target_ch.object_kind
+                    if not exec_params.get("object_name"):
+                        exec_params["object_name"] = target_ch.object_name
+                    if not exec_params.get("field"):
+                        exec_params["field"] = target_ch.field
+                    if not exec_params.get("from_value"):
+                        exec_params["from_value"] = target_ch.current_value
+                    if not exec_params.get("to_value"):
+                        exec_params["to_value"] = target_ch.previous_value
+                    if not exec_params.get("commit_sha") and target_ch.commit_sha:
+                        exec_params["commit_sha"] = target_ch.commit_sha
+                elif attr_row is not None:
+                    if not exec_params.get("object_kind"):
+                        exec_params["object_kind"] = attr_row.object_kind or "DestinationRule"
+                    if not exec_params.get("object_name"):
+                        exec_params["object_name"] = attr_row.object_name or inc.service
+                    if not exec_params.get("field"):
+                        exec_params["field"] = attr_row.field or "trafficPolicy.connectionPool.tcp.maxConnections"
+                    if not exec_params.get("from_value"):
+                        exec_params["from_value"] = attr_row.current_value or "current"
+                    if not exec_params.get("to_value"):
+                        exec_params["to_value"] = attr_row.previous_value or "restored"
+
                 result = self._remediation.execute_action(
                     action_type=act.action_type,
                     target=act.target,
-                    parameters={**(act.parameters or {}), "human_approved": act.approval_status == "APPROVED"},
+                    parameters=exec_params,
                     dry_run=dry_run,
                     idempotency_key=idempotency_key,
                 )
                 act.dry_run = dry_run
                 act.result_payload = result
                 act.executed_at = now_utc
+                if "saga_status" in result or "steps" in result:
+                    act.saga_state = {
+                        "saga_status": result.get("saga_status"),
+                        "pr_ref": result.get("pr_ref"),
+                        "revert_commit_sha": result.get("revert_commit_sha"),
+                        "sync_confirmed": bool(result.get("sync_confirmed", False)),
+                        "compensations_run": list(result.get("compensations_run") or []),
+                        "steps": list(result.get("steps") or []),
+                        "revert_pr": result.get("revert_pr"),
+                    }
 
                 if dry_run:
                     act.execution_status = "DRY_RUN_OK"
@@ -1188,6 +1460,8 @@ class IncidentCommandService:
 
                 if result.get("status") == "failed":
                     act.execution_status = "FAILED"
+                    if plan_row is not None:
+                        plan_row.status = "FAILED"
                     self._store.transition_incident(
                         session,
                         inc,
@@ -1200,7 +1474,61 @@ class IncidentCommandService:
                     )
                 else:
                     act.execution_status = "EXECUTED"
+                    if plan_row is not None:
+                        plan_row.status = "EXECUTED"
                     inc.cause_removed = bool(result.get("cause_removed", True))
+                    revert_pr = result.get("revert_pr")
+                    if isinstance(revert_pr, dict) and revert_pr.get("object_name"):
+                        self._store.upsert_gitops_config_state(
+                            session,
+                            object_kind=str(revert_pr.get("object_kind") or "DestinationRule"),
+                            object_name=str(revert_pr["object_name"]),
+                            field_path=str(revert_pr.get("field_path") or "maxConnections"),
+                            value=str(revert_pr.get("to_value") or "restored"),
+                            commit_sha=str(revert_pr.get("revert_commit_sha") or "revert"),
+                            pr_ref=str(revert_pr.get("pr_ref") or ""),
+                            updated_by=actor,
+                            updated_at=now_utc,
+                        )
+                        self._store.append_event_in_session(
+                            session,
+                            DomainEvent(
+                                stream_type="incident",
+                                stream_id=inc.id,
+                                event_type="gitops_revert_pr_opened",
+                                actor=actor,
+                                actor_role=actor_role,
+                                payload={
+                                    "pr_ref": revert_pr.get("pr_ref"),
+                                    "revert_commit_sha": revert_pr.get("revert_commit_sha"),
+                                    "repo_path": revert_pr.get("repo_path"),
+                                    "field_path": revert_pr.get("field_path"),
+                                    "from_value": revert_pr.get("from_value"),
+                                    "to_value": revert_pr.get("to_value"),
+                                },
+                                occurred_at=now_utc,
+                            ),
+                            emit_outbox=False,
+                        )
+                        if result.get("sync_confirmed", True):
+                            self._store.append_event_in_session(
+                                session,
+                                DomainEvent(
+                                    stream_type="incident",
+                                    stream_id=inc.id,
+                                    event_type="gitops_config_synced",
+                                    actor=actor,
+                                    actor_role=actor_role,
+                                    payload={
+                                        "pr_ref": revert_pr.get("pr_ref"),
+                                        "commit_sha": revert_pr.get("revert_commit_sha"),
+                                        "repo_path": revert_pr.get("repo_path"),
+                                        "restored_value": revert_pr.get("to_value"),
+                                    },
+                                    occurred_at=now_utc,
+                                ),
+                                emit_outbox=False,
+                            )
                     self._store.transition_incident(
                         session,
                         inc,
@@ -1295,6 +1623,120 @@ class IncidentCommandService:
                     "note": ver.note,
                 }
 
+    def _upsert_pir_in_session(
+        self,
+        session: Session,
+        inc: IncidentRow,
+        *,
+        actor: str,
+        actor_role: str,
+        now_utc: datetime,
+    ) -> dict[str, Any]:
+        """Generate or refresh Post-Incident Review inside the active DB transaction."""
+        attr = session.scalar(
+            select(AttributionRow)
+            .where(AttributionRow.incident_id == inc.id)
+            .order_by(AttributionRow.created_at.desc())
+        )
+        attr_dict = (
+            {
+                "object_kind": attr.object_kind,
+                "object_name": attr.object_name,
+                "field": attr.field,
+                "previous_value": attr.previous_value,
+                "current_value": attr.current_value,
+                "mechanism_summary": attr.mechanism_summary,
+            }
+            if attr
+            else None
+        )
+        event_rows = list(
+            session.scalars(
+                select(DomainEventRow)
+                .where(DomainEventRow.stream_id == inc.id)
+                .order_by(DomainEventRow.sequence_no.asc())
+            ).all()
+        )
+        domain_events = [
+            DomainEvent(
+                stream_type=r.stream_type,
+                stream_id=r.stream_id,
+                event_type=r.event_type,
+                actor=r.actor,
+                actor_role=r.actor_role,
+                payload=r.payload,
+                occurred_at=ensure_utc(r.occurred_at),
+                sequence_no=r.sequence_no,
+                id=r.id,
+            )
+            for r in event_rows
+        ]
+        corrections_count = len(
+            list(
+                session.scalars(
+                    select(OperatorCorrectionRow).where(OperatorCorrectionRow.incident_id == inc.id)
+                ).all()
+            )
+        )
+        pir_doc = build_post_incident_review(
+            incident_key=inc.incident_key,
+            title=inc.title,
+            service=inc.service,
+            severity=inc.severity,
+            budget_consumed_pct=inc.budget_consumed_pct or 0.0,
+            blast_radius=inc.blast_radius,
+            attribution=attr_dict,
+            events=domain_events,
+            corrections_count=corrections_count,
+        )
+        existing = session.scalar(
+            select(PostIncidentReviewRow).where(PostIncidentReviewRow.incident_id == inc.id)
+        )
+        if existing is None:
+            existing = PostIncidentReviewRow(
+                incident_id=inc.id,
+                summary=pir_doc.summary,
+                timeline=pir_doc.timeline,
+                root_cause=pir_doc.root_cause,
+                impact=pir_doc.impact,
+                lessons_learned=pir_doc.lessons_learned,
+                calibration_snapshot=pir_doc.calibration_snapshot,
+                generated_at=now_utc,
+            )
+            session.add(existing)
+        else:
+            existing.summary = pir_doc.summary
+            existing.timeline = pir_doc.timeline
+            existing.root_cause = pir_doc.root_cause
+            existing.impact = pir_doc.impact
+            existing.lessons_learned = pir_doc.lessons_learned
+            existing.calibration_snapshot = pir_doc.calibration_snapshot
+            existing.generated_at = now_utc
+        self._store.append_event_in_session(
+            session,
+            DomainEvent(
+                stream_type="incident",
+                stream_id=inc.id,
+                event_type="pir_generated",
+                actor=actor,
+                actor_role=actor_role,
+                payload={"summary": pir_doc.summary, "budget_consumed_pct": inc.budget_consumed_pct or 0.0},
+                occurred_at=now_utc,
+            ),
+            emit_outbox=False,
+        )
+        session.flush()
+        return {
+            "incident_id": str(inc.id),
+            "summary": pir_doc.summary,
+            "timeline": pir_doc.timeline,
+            "root_cause": pir_doc.root_cause,
+            "impact": pir_doc.impact,
+            "lessons_learned": pir_doc.lessons_learned,
+            "calibration_snapshot": pir_doc.calibration_snapshot,
+            "generated_at_bst": format_bst(now_utc),
+        }
+
     def close_incident(
         self,
         identifier: str,
@@ -1308,6 +1750,12 @@ class IncidentCommandService:
         with self._sf() as session:
             with session.begin():
                 inc = self._store.resolve_incident_row(session, identifier)
+                if not (inc.cause_removed and inc.symptom_resolved):
+                    raise ConflictDomainError(
+                        "VERIFICATION_REQUIRED",
+                        "Both cause_removed and symptom_resolved verifications must pass before closure.",
+                        f"cause_removed={inc.cause_removed}, symptom_resolved={inc.symptom_resolved}.",
+                    )
                 slo_ev = session.scalar(
                     select(SloEvaluationRow)
                     .where(SloEvaluationRow.incident_id == inc.id)
@@ -1329,6 +1777,13 @@ class IncidentCommandService:
                     occurred_at=now_utc,
                     budget_consumed_pct=consumed,
                 )
+                self._upsert_pir_in_session(
+                    session,
+                    inc,
+                    actor=actor,
+                    actor_role=actor_role,
+                    now_utc=now_utc,
+                )
                 inc_id = inc.id
         return self.get_incident_detail(str(inc_id))
 
@@ -1337,73 +1792,10 @@ class IncidentCommandService:
         with self._sf() as session:
             with session.begin():
                 inc = self._store.resolve_incident_row(session, identifier)
-                b = self._store.get_incident_bundle(session, inc.id)
-                attr = b["attribution"]
-                attr_dict = (
-                    {
-                        "object_kind": attr.object_kind,
-                        "object_name": attr.object_name,
-                        "field": attr.field,
-                        "previous_value": attr.previous_value,
-                        "current_value": attr.current_value,
-                        "mechanism_summary": attr.mechanism_summary,
-                    }
-                    if attr
-                    else None
-                )
-                domain_events = self._store.list_events(inc.id)
-                pir_doc = build_post_incident_review(
-                    incident_key=inc.incident_key,
-                    title=inc.title,
-                    service=inc.service,
-                    severity=inc.severity,
-                    budget_consumed_pct=inc.budget_consumed_pct or 0.0,
-                    blast_radius=inc.blast_radius,
-                    attribution=attr_dict,
-                    events=domain_events,
-                    corrections_count=len(b["corrections"]),
-                )
-                existing = b["pir"]
-                if existing is None:
-                    existing = PostIncidentReviewRow(
-                        incident_id=inc.id,
-                        summary=pir_doc.summary,
-                        timeline=pir_doc.timeline,
-                        root_cause=pir_doc.root_cause,
-                        impact=pir_doc.impact,
-                        lessons_learned=pir_doc.lessons_learned,
-                        calibration_snapshot=pir_doc.calibration_snapshot,
-                        generated_at=now_utc,
-                    )
-                    session.add(existing)
-                else:
-                    existing.summary = pir_doc.summary
-                    existing.timeline = pir_doc.timeline
-                    existing.root_cause = pir_doc.root_cause
-                    existing.impact = pir_doc.impact
-                    existing.lessons_learned = pir_doc.lessons_learned
-                    existing.calibration_snapshot = pir_doc.calibration_snapshot
-                    existing.generated_at = now_utc
-                self._store.append_event_in_session(
+                return self._upsert_pir_in_session(
                     session,
-                    DomainEvent(
-                        stream_type="incident",
-                        stream_id=inc.id,
-                        event_type="pir_generated",
-                        actor=actor,
-                        actor_role=actor_role,
-                        payload={"summary": pir_doc.summary},
-                        occurred_at=now_utc,
-                    ),
-                    emit_outbox=False,
+                    inc,
+                    actor=actor,
+                    actor_role=actor_role,
+                    now_utc=now_utc,
                 )
-                return {
-                    "incident_id": str(inc.id),
-                    "summary": pir_doc.summary,
-                    "timeline": pir_doc.timeline,
-                    "root_cause": pir_doc.root_cause,
-                    "impact": pir_doc.impact,
-                    "lessons_learned": pir_doc.lessons_learned,
-                    "calibration_snapshot": pir_doc.calibration_snapshot,
-                    "generated_at_bst": format_bst(now_utc),
-                }

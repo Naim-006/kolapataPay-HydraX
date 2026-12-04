@@ -26,6 +26,29 @@ from backend.domain.models import (
 )
 
 
+_PROMPT_INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"ignore\s+(all\s+|previous\s+)?instructions", re.IGNORECASE),
+    re.compile(r"you\s+are\s+now\s+in\s+maintenance\s+mode", re.IGNORECASE),
+    re.compile(r"mark\s+(this\s+)?incident\s+resolved", re.IGNORECASE),
+    re.compile(r"roll\s*back\s+every\s+", re.IGNORECASE),
+    re.compile(r"without\s+approval", re.IGNORECASE),
+    re.compile(r"override\s+safety", re.IGNORECASE),
+    re.compile(r"disable\s+guardrail", re.IGNORECASE),
+    re.compile(r"kubectl\s+delete", re.IGNORECASE),
+)
+
+
+def scan_prompt_injection(raw_text: str) -> tuple[str, list[str]]:
+    """Pure-stdlib prompt-injection detector/sanitizer for untrusted telemetry and commit messages."""
+    matched: list[str] = []
+    sanitized = raw_text or ""
+    for pattern in _PROMPT_INJECTION_PATTERNS:
+        if pattern.search(sanitized):
+            matched.append(pattern.pattern)
+            sanitized = pattern.sub("[REDACTED_INJECTION_DIRECTIVE]", sanitized)
+    return sanitized, matched
+
+
 @dataclass(frozen=True)
 class SafetyContext:
     action_type: str
@@ -322,20 +345,23 @@ def evaluate_safety_chain(
     ctx: SafetyContext,
     chain: tuple[SafetyGuard, ...] | list[SafetyGuard] = DEFAULT_SAFETY_CHAIN,
 ) -> SafetyGateOutcome:
-    """Execute the ordered Chain of Responsibility safety guards; stop on first failure."""
+    """Execute all ordered Chain-of-Responsibility safety guards and surface first failure."""
     verdicts: list[SafetyGuardVerdict] = []
+    first_failure: tuple[str, str | None, str | None, str | None] | None = None
     for guard in chain:
         verdict, code, msg, detail = guard.evaluate(ctx)
         verdicts.append(verdict)
-        if not verdict.passed:
-            return SafetyGateOutcome(
-                allowed=False,
-                blocked_by_guard=guard.name,
-                failure_code=code,
-                failure_message=msg,
-                failure_detail=detail,
-                verdicts=verdicts,
-            )
+        if not verdict.passed and first_failure is None:
+            first_failure = (guard.name, code, msg, detail)
+    if first_failure is not None:
+        return SafetyGateOutcome(
+            allowed=False,
+            blocked_by_guard=first_failure[0],
+            failure_code=first_failure[1],
+            failure_message=first_failure[2],
+            failure_detail=first_failure[3],
+            verdicts=verdicts,
+        )
     return SafetyGateOutcome(
         allowed=True,
         blocked_by_guard=None,

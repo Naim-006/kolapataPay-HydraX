@@ -16,6 +16,7 @@ from backend.adapters.persistence.orm import (
     ChangeEventRow,
     DomainEventRow,
     EvidenceItemRow,
+    GitOpsConfigStateRow,
     IdempotencyRecordRow,
     IncidentRow,
     OperatorCorrectionRow,
@@ -26,6 +27,7 @@ from backend.adapters.persistence.orm import (
     SloDefinitionRow,
     SloEvaluationRow,
 )
+from backend.domain.commands import render_mesh_resource_yaml
 from backend.domain.lifecycle import validate_transition
 from backend.domain.models import (
     AutonomyLevel,
@@ -375,6 +377,11 @@ class PostgresAuditStore:
         pir = session.scalar(
             select(PostIncidentReviewRow).where(PostIncidentReviewRow.incident_id == incident_id)
         )
+        gitops_configs = list(
+            session.scalars(
+                select(GitOpsConfigStateRow).order_by(GitOpsConfigStateRow.updated_at.desc())
+            ).all()
+        )
         return {
             "slo_evaluation": slo_eval,
             "evidence": evidence,
@@ -385,4 +392,59 @@ class PostgresAuditStore:
             "events": events,
             "corrections": corrections,
             "pir": pir,
+            "gitops_configs": gitops_configs,
         }
+
+    def upsert_gitops_config_state(
+        self,
+        session: Session,
+        *,
+        object_kind: str,
+        object_name: str,
+        field_path: str,
+        value: str,
+        commit_sha: str,
+        pr_ref: str | None,
+        updated_by: str,
+        updated_at: datetime,
+    ) -> GitOpsConfigStateRow:
+        """Persist or update simulated infra/mesh config state in PostgreSQL."""
+        slug_kind = (object_kind or "resource").lower().replace("/", "-")
+        slug_name = (object_name or "default").lower().replace("/", "-")
+        repo_path = f"infra/mesh/{slug_kind}-{slug_name}.yaml"
+        yaml_text = render_mesh_resource_yaml(
+            object_kind=object_kind,
+            object_name=object_name,
+            field_path=field_path,
+            value=value,
+            commit_sha=commit_sha,
+        )
+        existing = session.scalar(
+            select(GitOpsConfigStateRow).where(GitOpsConfigStateRow.repo_path == repo_path)
+        )
+        utc_ts = ensure_utc(updated_at)
+        if existing is None:
+            row = GitOpsConfigStateRow(
+                repo_path=repo_path,
+                object_kind=object_kind,
+                object_name=object_name,
+                config_data={field_path or "value": value},
+                config_yaml=yaml_text,
+                last_commit_sha=commit_sha,
+                last_pr_ref=pr_ref,
+                updated_by=updated_by,
+                updated_at=utc_ts,
+            )
+            session.add(row)
+            session.flush()
+            return row
+        data = dict(existing.config_data or {})
+        data[field_path or "value"] = value
+        existing.config_data = data
+        existing.config_yaml = yaml_text
+        existing.last_commit_sha = commit_sha
+        existing.last_pr_ref = pr_ref
+        existing.updated_by = updated_by
+        existing.updated_at = utc_ts
+        session.flush()
+        return existing

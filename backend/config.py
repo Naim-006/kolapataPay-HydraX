@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     instance_id: str = "api-local"
     telemetry_adapter: str = "fixture"
     reasoning_adapter: str = "rules"
-    remediation_adapter: str = "simulated"
+    remediation_adapter: str = "gitops"
 
     database_url: str = "postgresql+psycopg://chabagan:chabagan_local_dev@localhost:5432/chabagan_ops"
 

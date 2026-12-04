@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 
 from backend.adapters.persistence.database import check_db_connectivity, create_session_factory
 from backend.adapters.persistence.orm import OutboxEventRow
+from backend.adapters.resilience import CircuitBreaker
 from backend.auth.seed import seed_rbac_and_users, seed_slo_definitions
 from backend.api.agent_router import router as agent_router
 from backend.api.auth_router import router as auth_router
@@ -46,6 +47,13 @@ def create_app() -> FastAPI:
     )
     app.state.settings = settings
     app.state.session_factory = session_factory
+    llm_breaker_key = f"llm-{settings.llm_provider.lower()}"
+    app.state.circuit_breakers = {
+        "prometheus": CircuitBreaker("prometheus"),
+        "loki": CircuitBreaker("loki"),
+        "tempo": CircuitBreaker("tempo"),
+        llm_breaker_key: CircuitBreaker(llm_breaker_key),
+    }
     app.state.observability = init_platform_observability(
         otel_enabled=settings.otel_enabled,
         service_name=settings.otel_service_name,
@@ -171,6 +179,16 @@ def create_app() -> FastAPI:
                     )
                     or 0
                 )
+        breakers = getattr(app.state, "circuit_breakers", {}) or {}
+        breaker_statuses = [b.status() for b in breakers.values()]
+        open_breakers = [b["name"] for b in breaker_statuses if b.get("state") in {"open", "half_open"}]
+        degraded_reasons: list[str] = []
+        if not settings.otel_enabled:
+            degraded_reasons.append("Live OTel pipeline disabled; operating in fixture/local mode")
+        if settings.reasoning_adapter == "llm" and not settings.llm_api_key:
+            degraded_reasons.append("LLM_API_KEY not configured; fallback to rules adapter active")
+        if open_breakers:
+            degraded_reasons.append(f"Circuit breaker tripped: {', '.join(open_breakers)}")
         return {
             "instance_id": settings.instance_id,
             "postgresql": {"ok": db_ok, "detail": db_msg},
@@ -180,7 +198,9 @@ def create_app() -> FastAPI:
                 "reasoning": settings.reasoning_adapter,
                 "remediation": settings.remediation_adapter,
             },
-            "degraded_mode": not settings.otel_enabled or (settings.reasoning_adapter == "llm" and not settings.llm_api_key),
+            "circuit_breakers": breaker_statuses,
+            "degraded_mode": bool(degraded_reasons),
+            "degraded_reasons": degraded_reasons,
             "timestamp_bst": datetime.now(BST_TZ).isoformat(),
         }
 

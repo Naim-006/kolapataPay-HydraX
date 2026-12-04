@@ -147,6 +147,12 @@ DEFAULT_EXCLUSIONS: tuple[ExclusionRuleConfig, ...] = (
         description="Exclude internal retry attempts (attempt_number > 1); charge user-visible outcome",
         match={"attempt_number_gt": 1},
     ),
+    ExclusionRuleConfig(
+        id="off-edge-service",
+        enabled=True,
+        description="Exclude internal off-edge services (settlement, notification, fx-rates-cache) from edge SLI",
+        match={"service_not_in_edge": True},
+    ),
 )
 
 DEFAULT_BURN_TIERS: tuple[BurnTierSpec, ...] = (
@@ -291,10 +297,15 @@ def evaluate_burn_tiers(
 
 
 def build_contingency_counts(observations: list[RequestObservation]) -> dict[str, dict[str, int]]:
-    """Aggregate observations into an exact 8-bucket contingency table for lossless PostgreSQL recomputation."""
+    """Aggregate observations into an exact contingency table for lossless PostgreSQL recomputation."""
     buckets: dict[str, dict[str, int]] = {}
     for obs in observations:
-        key = f"{int(bool(obs.is_canary))}_{int(bool(obs.mesh_rejected))}_{int(obs.attempt_number > 1)}"
+        key = (
+            f"{int(bool(obs.is_canary))}_"
+            f"{int(bool(obs.mesh_rejected))}_"
+            f"{int(obs.attempt_number > 1)}_"
+            f"{int(not is_edge_service(obs.service))}"
+        )
         entry = buckets.setdefault(key, {"total": 0, "errors": 0})
         entry["total"] += 1
         if _is_error_outcome(obs.outcome):
@@ -324,13 +335,19 @@ def evaluate_from_contingency(
     raw_sli = _safe_sli(raw_total, raw_errors)
 
     def _bucket_matches_rule(key: str, rule: ExclusionRuleConfig) -> bool:
-        c_flag, m_flag, r_flag = (bool(int(x)) for x in key.split("_"))
+        parts = [int(x) for x in key.split("_")]
+        c_flag = bool(parts[0]) if len(parts) > 0 else False
+        m_flag = bool(parts[1]) if len(parts) > 1 else False
+        r_flag = bool(parts[2]) if len(parts) > 2 else False
+        o_flag = bool(parts[3]) if len(parts) > 3 else False
         for k, expected in rule.match.items():
             if k == "is_canary" and c_flag != bool(expected):
                 return False
             elif k == "mesh_rejected" and m_flag != bool(expected):
                 return False
             elif k == "attempt_number_gt" and r_flag != (int(expected) >= 1):
+                return False
+            elif k == "service_not_in_edge" and o_flag != bool(expected):
                 return False
         return bool(rule.match)
 
@@ -383,10 +400,10 @@ def evaluate_from_contingency(
             )
         )
 
-    canary_total = sum(v["total"] for k, v in contingency.items() if k.startswith("1_"))
-    canary_errors = sum(v["errors"] for k, v in contingency.items() if k.startswith("1_"))
-    shed_count = sum(v["total"] for k, v in contingency.items() if "_1_" in k)
-    retry_attempts = sum(v["total"] for k, v in contingency.items() if k.endswith("_1"))
+    canary_total = sum(v["total"] for k, v in contingency.items() if k.split("_")[0] == "1")
+    canary_errors = sum(v["errors"] for k, v in contingency.items() if k.split("_")[0] == "1")
+    shed_count = sum(v["total"] for k, v in contingency.items() if len(k.split("_")) > 1 and k.split("_")[1] == "1")
+    retry_attempts = sum(v["total"] for k, v in contingency.items() if len(k.split("_")) > 2 and k.split("_")[2] == "1")
 
     window_minutes = window_days * 24 * 60
     error_budget_rate = max(1e-9, 1.0 - objective)

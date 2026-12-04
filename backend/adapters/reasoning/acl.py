@@ -64,14 +64,16 @@ def normalize_otel_attributes(attrs: dict[str, Any]) -> dict[str, Any]:
 def parse_istio_access_log(raw: str | dict[str, Any], *, default_service: str = "unknown") -> dict[str, Any]:
     """Normalize either Istio default TEXT access log or JSON access log into a uniform dict."""
     if isinstance(raw, dict):
+        msg_text = str(raw.get("message") or raw.get("msg") or json.dumps(raw))
+        parsed_msg = _extract_text_log_fields(msg_text)
         return {
             "service": raw.get("service", default_service),
-            "message": str(raw.get("message") or raw.get("msg") or json.dumps(raw)),
-            "response_flags": raw.get("response_flags") or raw.get("RESPONSE_FLAGS"),
-            "upstream_cluster": raw.get("upstream_cluster") or raw.get("upstream"),
-            "request_id": raw.get("request_id") or raw.get("x-request-id"),
-            "reporter": raw.get("reporter"),
-            "status_code": raw.get("status_code") or raw.get("code") or raw.get("response_code"),
+            "message": msg_text,
+            "response_flags": raw.get("response_flags") or raw.get("RESPONSE_FLAGS") or parsed_msg["response_flags"],
+            "upstream_cluster": raw.get("upstream_cluster") or raw.get("upstream") or parsed_msg["upstream_cluster"],
+            "request_id": raw.get("request_id") or raw.get("x-request-id") or parsed_msg["request_id"],
+            "reporter": raw.get("reporter") or parsed_msg["reporter"],
+            "status_code": raw.get("status_code") or raw.get("code") or raw.get("response_code") or parsed_msg["status_code"],
         }
 
     text = raw.strip()
@@ -83,6 +85,15 @@ def parse_istio_access_log(raw: str | dict[str, Any], *, default_service: str = 
         except json.JSONDecodeError:
             pass
 
+    parsed = _extract_text_log_fields(text)
+    return {
+        "service": default_service,
+        "message": text,
+        **parsed,
+    }
+
+
+def _extract_text_log_fields(text: str) -> dict[str, Any]:
     response_flags: str | None = None
     status_code: int | None = None
 
@@ -115,8 +126,6 @@ def parse_istio_access_log(raw: str | dict[str, Any], *, default_service: str = 
         reporter = "source"
 
     return {
-        "service": default_service,
-        "message": text,
         "response_flags": response_flags,
         "upstream_cluster": cluster_match.group(1) if cluster_match else None,
         "request_id": req_id_match.group(1) if req_id_match else None,

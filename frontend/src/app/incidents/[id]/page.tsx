@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
+  AlertTriangle,
   Bot,
   CheckCircle2,
   XCircle,
@@ -12,7 +13,10 @@ import {
   Edit3,
   CopyCheck,
   FileText,
+  GitPullRequest,
   Lock,
+  Power,
+  RefreshCw,
 } from "lucide-react";
 import { useOps } from "@/lib/ops-context";
 import { useI18n } from "@/i18n";
@@ -28,6 +32,7 @@ import {
   getTrajectoryRequest,
   mapBackendIncidentToUi,
   mapTrajectorySteps,
+  recomputeSloRequest,
   runAgentRequest,
   updateAutonomyRequest,
   verifyRecoveryRequest,
@@ -42,6 +47,7 @@ import { EmptyState, NeedsReviewCallout } from "@/components/shared/state-views"
 import { IncidentVisuals } from "@/components/incidents/incident-visuals";
 
 type TabId =
+  | "all"
   | "evidence"
   | "attribution"
   | "plan"
@@ -49,27 +55,30 @@ type TabId =
   | "trajectory"
   | "audit";
 
-const TABS: { id: TabId; labelKey: I18nKey }[] = [
-  { id: "evidence", labelKey: "inc.tab.evidence" },
+const TABS: { id: TabId; labelKey: I18nKey | null; fallbackLabel?: string }[] = [
+  { id: "all", labelKey: null, fallbackLabel: "All Pipeline" },
   { id: "attribution", labelKey: "inc.tab.attribution" },
   { id: "plan", labelKey: "inc.tab.plan" },
   { id: "verification", labelKey: "inc.tab.verification" },
   { id: "trajectory", labelKey: "inc.tab.trajectory" },
+  { id: "evidence", labelKey: "inc.tab.evidence" },
   { id: "audit", labelKey: "inc.tab.audit" },
 ];
 
 export default function IncidentWorkspacePage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const { user, incidents, setIncidents, upsertIncident, role, killSwitchActive, degradedReason } = useOps();
+  const { user, incidents, setIncidents, upsertIncident, role, killSwitchActive, toggleKillSwitch, degradedReason } = useOps();
   const { t } = useI18n();
-  const [activeTab, setActiveTab] = useState<TabId>("attribution");
+  const [activeTab, setActiveTab] = useState<TabId>("all");
   const [editingAttr, setEditingAttr] = useState(false);
   const [attrOverrideNote, setAttrOverrideNote] = useState("");
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [newPlanActionType, setNewPlanActionType] = useState("roll_back");
   const [newPlanTarget, setNewPlanTarget] = useState("payments-api");
   const [busyOp, setBusyOp] = useState(false);
+  const [sloInputPct, setSloInputPct] = useState<string>("99.9");
+  const [selectedEvidenceId, setSelectedEvidenceId] = useState<string | null>(null);
 
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
     String(params.id || "")
@@ -198,12 +207,14 @@ export default function IncidentWorkspacePage() {
     if (!user || !isUuid) return;
     setBusyOp(true);
     try {
+      const targetStr = newPlanTarget.trim() || incident.service;
+      const slug = targetStr.replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 16);
       await createPlanRequest(incident.id, {
         ladder_step: newPlanActionType,
         action_type: newPlanActionType,
-        target: newPlanTarget.trim() || incident.service,
+        target: targetStr,
         parameters: { source: "operator_console" },
-        idempotency_key: `idem-${incident.id.slice(0, 8)}-${Date.now()}`,
+        idempotency_key: `idem-${incident.id.slice(0, 8)}-${newPlanActionType}-${slug}-${incident.plan.length + 1}`,
       });
       await syncLiveIncident();
       setActionFeedback("Recovery plan proposed and saved to PostgreSQL. Review & approve below.");
@@ -215,9 +226,9 @@ export default function IncidentWorkspacePage() {
   };
 
   const handleApproveAction = async (actionId: string) => {
-    if (killSwitchActive || degradedReason) {
+    if (killSwitchActive) {
       setActionFeedback(
-        "Execution disabled: Global Kill Switch or Degraded Mode is active."
+        "Execution disabled: Global Kill Switch is active (Autonomy locked to L0)."
       );
       return;
     }
@@ -396,6 +407,95 @@ export default function IncidentWorkspacePage() {
     setActionFeedback("Recovery verified (cause_removed + symptom_resolved). Human closure unlocked.");
   };
 
+  const handleSloRecalculate = async (targetPct: number) => {
+    const clamped = Math.min(99.999, Math.max(80, targetPct));
+    setSloInputPct(String(clamped));
+    if (user && isUuid) {
+      setBusyOp(true);
+      try {
+        const res = await recomputeSloRequest({
+          service: incident.service,
+          objective: clamped / 100,
+          incident_id: incident.id,
+        });
+        await syncLiveIncident();
+        setActionFeedback(
+          `SLO recalculated (${clamped}%): burn_rate_short=${Number(res.burn_rate_short ?? 0).toFixed(1)}x, budget_remaining=${Number(res.budget_remaining_pct ?? 100).toFixed(1)}%`
+        );
+      } catch (err) {
+        if (err instanceof ApiError) {
+          setActionFeedback(`${err.status} ${err.code}: ${err.message}`);
+        }
+      } finally {
+        setBusyOp(false);
+      }
+      return;
+    }
+    const errRate = (incident.userVisibleErrorRate ?? 0) / 100;
+    const budgetAllow = Math.max(0.0001, (100 - clamped) / 100);
+    const shortBurn = errRate / budgetAllow;
+    const longBurn = (errRate * (5 / 60)) / budgetAllow;
+    updateCurrentIncident((inc) =>
+      appendAudit(
+        {
+          ...inc,
+          sloDetails: {
+            objective: clamped / 100,
+            windowDays: inc.sloDetails?.windowDays ?? 30,
+            rawTotal: inc.sloDetails?.rawTotal ?? 0,
+            rawErrors: inc.sloDetails?.rawErrors ?? 0,
+            rawSli: inc.sloDetails?.rawSli ?? null,
+            rawErrorRate: inc.sloDetails?.rawErrorRate ?? inc.internalErrorRate / 100,
+            userVisibleTotal: inc.sloDetails?.userVisibleTotal ?? 0,
+            userVisibleErrors: inc.sloDetails?.userVisibleErrors ?? 0,
+            userVisibleSli: inc.sloDetails?.userVisibleSli ?? 1 - errRate,
+            userVisibleErrorRate: errRate,
+            canaryTotal: inc.sloDetails?.canaryTotal ?? 0,
+            canaryErrors: inc.sloDetails?.canaryErrors ?? 0,
+            canaryErrorRate: inc.sloDetails?.canaryErrorRate ?? 0,
+            shedCount: inc.sloDetails?.shedCount ?? 0,
+            shedRate: inc.sloDetails?.shedRate ?? 0,
+            retryAttempts: inc.sloDetails?.retryAttempts ?? 0,
+            internalTotalAttempts: inc.sloDetails?.internalTotalAttempts ?? 0,
+            internalFailedAttempts: inc.sloDetails?.internalFailedAttempts ?? 0,
+            internalErrorRate: inc.sloDetails?.internalErrorRate ?? inc.internalErrorRate / 100,
+            loadAmplification: inc.sloDetails?.loadAmplification ?? inc.retryAmplification,
+            burnRateShort: Number(shortBurn.toFixed(2)),
+            firingTier: shortBurn >= 14.4 && longBurn >= 14.4 ? 1 : shortBurn >= 6 && longBurn >= 6 ? 2 : null,
+            budgetRemainingPct: inc.sloDetails?.budgetRemainingPct ?? Math.max(0, 100 - inc.budgetConsumedPct),
+            budgetConsumedPct: inc.budgetConsumedPct,
+            excludedCounts: inc.sloDetails?.excludedCounts ?? {},
+            exclusionsDetail: inc.sloDetails?.exclusionsDetail ?? [],
+            burnRatesByTier: {
+              "tier1 (1h/5m >= 14.4x)": Number(longBurn.toFixed(2)),
+              "tier2 (6h/30m >= 6.0x)": Number(shortBurn.toFixed(2)),
+            },
+            longWindowAssumption: inc.sloDetails?.longWindowAssumption ?? {
+              measured_window_minutes: 5,
+              assumed_prior_clean_minutes: 55,
+            },
+          },
+        },
+        "slo_recomputed",
+        `SLO objective adjusted live to ${clamped}% (5m burn ${shortBurn.toFixed(1)}x).`
+      )
+    );
+    setActionFeedback(`SLO target updated to ${clamped}% -> 5m burn ${shortBurn.toFixed(1)}x.`);
+  };
+
+  const jumpToEvidence = (evId: string) => {
+    setSelectedEvidenceId(evId);
+    if (activeTab !== "all" && activeTab !== "evidence") {
+      setActiveTab("all");
+    }
+    window.setTimeout(() => {
+      const el = document.getElementById(`evidence-card-${evId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 60);
+  };
+
   const handleCloseIncident = async () => {
     if (user && isUuid) {
       setBusyOp(true);
@@ -537,10 +637,30 @@ export default function IncidentWorkspacePage() {
               <span className="ops-chip ops-chip-neutral shrink-0">
                 Autonomy: {incident.autonomyLevel}
               </span>
+              {(incident.degradedMode || Boolean(degradedReason)) && (
+                <StatusBadge
+                  status="degraded"
+                  className="shrink-0"
+                />
+              )}
+              {incident.taintedInputs && (
+                <span className="ops-chip ops-chip-warn font-mono shrink-0">
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  Tainted Input Flagged
+                </span>
+              )}
               <h1 className="text-[20px] leading-[1.35] font-semibold tracking-tight text-[var(--text)] min-w-0">
                 {incident.title}
               </h1>
             </div>
+            {(incident.degradedMode || Boolean(degradedReason)) && (
+              <p className="text-[12.5px] text-[var(--warn)]">
+                {t("inc.degradedModeBadge")}:{" "}
+                {(incident.degradedReasons || []).join(" · ") ||
+                  degradedReason ||
+                  "Fallback adapter engaged without dropping observations."}
+              </p>
+            )}
             <p className="text-[14px] text-[var(--text-muted)]">
               {incident.severityReason}
             </p>
@@ -743,68 +863,144 @@ export default function IncidentWorkspacePage() {
                       : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]"
                   )}
                 >
-                  {t(tab.labelKey)}
+                  {tab.labelKey ? t(tab.labelKey) : tab.fallbackLabel}
                 </button>
               );
             })}
           </div>
 
-          {/* TAB 1: EVIDENCE */}
-          {activeTab === "evidence" && (
-            <div
-              role="tabpanel"
-              id="panel-evidence"
-              aria-labelledby="tab-evidence"
-              className="space-y-4"
-            >
-              {incident.evidence.length === 0 ? (
-                <EmptyState
-                  title={t("inc.ev.emptyTitle")}
-                  description={t("inc.ev.emptyDesc")}
-                />
-              ) : (
-                incident.evidence.map((ev) => (
-                  <div key={ev.id} className="ops-card space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-[14.5px] font-semibold text-[var(--text)]">
-                          {ev.id}
-                        </span>
-                        <span className="ops-chip ops-chip-neutral font-mono uppercase">
-                          {ev.signal}
-                        </span>
-                        <span className="text-[14px] font-medium text-[var(--text-muted)]">
-                          {ev.source}
-                        </span>
-                        <StatusBadge
-                          status={
-                            ev.joinStatus === "gap"
-                              ? "NEEDS_REVIEW"
-                              : ev.joinStatus === "orphan_client_span"
-                                ? "AWAITING_APPROVAL"
-                                : "ALLOW"
-                          }
-                        />
-                      </div>
-                      <BSTTime iso={ev.timestamp} />
-                    </div>
-                    <p className="text-[15px] text-[var(--text)]">{ev.summary}</p>
-                    {ev.query && (
-                      <div className="font-mono text-[13.5px] text-[var(--accent)] bg-[var(--accent-bg)] rounded-[10px] px-3.5 py-2.5 border border-[var(--accent-border)] overflow-x-auto">
-                        query: {ev.query}
-                      </div>
-                    )}
-                    <pre className="font-mono text-[13.5px] text-[var(--text-muted)] bg-[var(--glass-strong)] rounded-[10px] p-3.5 border border-[var(--border)] overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
-                      {ev.rawSnippet}
-                    </pre>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
+          {/* PANEL 1: HONEST MATH & EXCLUSION BREAKDOWN + LIVE SLO RECOMPUTATION */}
+          {(activeTab === "all" || activeTab === "evidence") && (() => {
+            const sd = incident.sloDetails;
+            const currentObjPct = sd ? Number((sd.objective * 100).toFixed(3)) : Number(sloInputPct || 99.9);
+            const rawErrDisplay = sd?.rawErrorRate != null ? Number((sd.rawErrorRate * 100).toFixed(2)) : incident.internalErrorRate;
+            const userVisibleErrDisplay = incident.userVisibleErrorRate;
+            const burnShort = sd?.burnRateShort ?? (
+              userVisibleErrDisplay != null
+                ? Number(((userVisibleErrDisplay / 100) / Math.max(0.0001, (100 - currentObjPct) / 100)).toFixed(1))
+                : 0
+            );
+            const burnLong = sd?.burnRatesByTier
+              ? Number(Object.values(sd.burnRatesByTier)[0] ?? (burnShort * 5) / 60)
+              : Number(((burnShort * 5) / 60).toFixed(1));
+            const canaryExcl = sd?.excludedCounts?.["canary-traffic"] ?? sd?.canaryTotal ?? 0;
+            const shedExcl = sd?.excludedCounts?.["mesh-local-rate-limit"] ?? sd?.shedCount ?? 0;
+            const retryExcl = sd?.excludedCounts?.["internal-retries"] ?? sd?.retryAttempts ?? 0;
+            const offEdgeExcl = sd?.excludedCounts?.["off-edge-service"] ?? 0;
+            const measuredMins = Number((sd?.longWindowAssumption as Record<string, unknown> | undefined)?.measured_window_minutes ?? 5);
+            const priorCleanMins = Number((sd?.longWindowAssumption as Record<string, unknown> | undefined)?.assumed_prior_clean_minutes ?? 55);
 
-          {/* TAB 2: ATTRIBUTION */}
-          {activeTab === "attribution" && (
+            return (
+              <section className="ops-card space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+                  <div>
+                    <h2 className="card-title">{t("inc.honestMathTitle")}</h2>
+                    <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
+                      Edge Path: gateway-edge → payments-api → {"{ledger, kyc, fx-rates}-service"} · {measuredMins}m measured + {priorCleanMins}m clean extrapolation
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="micro-label">{t("inc.liveSloTarget")}:</span>
+                    {[99.9, 99.5, 99.0].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        disabled={busyOp}
+                        onClick={() => handleSloRecalculate(preset)}
+                        className={cn(
+                          "rounded-[8px] px-2.5 py-1 text-[12.5px] font-mono border transition-colors",
+                          Math.abs(currentObjPct - preset) < 0.02
+                            ? "bg-[var(--accent-bg)] text-[var(--accent)] border-[var(--accent-border)] font-semibold"
+                            : "border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]"
+                        )}
+                      >
+                        {preset}%
+                      </button>
+                    ))}
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        aria-label="Live SLO target percentage"
+                        step="0.1"
+                        min={80}
+                        max={99.99}
+                        value={sloInputPct}
+                        onChange={(e) => setSloInputPct(e.target.value)}
+                        className="w-[78px] h-8 px-2 text-[12.5px] font-mono"
+                      />
+                      <button
+                        type="button"
+                        disabled={busyOp}
+                        onClick={() => handleSloRecalculate(Number(sloInputPct || 99.9))}
+                        className="ops-btn h-8 px-2.5 text-[12px]"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        {t("inc.recomputeSlo")}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                  <div className="rounded-[12px] border border-[var(--border)] bg-[var(--glass-strong)] p-3.5 space-y-1">
+                    <div className="micro-label">{t("inc.rawDashboardErr")}</div>
+                    <div className="text-[22px] font-semibold font-mono text-[var(--danger)] tabular-nums">
+                      {rawErrDisplay}%
+                    </div>
+                    <div className="text-[12.5px] text-[var(--text-muted)] font-mono">
+                      {sd ? `${sd.rawErrors} / ${sd.rawTotal} raw reqs` : `attempt ratio ${incident.retryAmplification}x`}
+                    </div>
+                  </div>
+
+                  <div className="rounded-[12px] border border-[var(--accent-border)] bg-[var(--accent-bg)] p-3.5 space-y-1">
+                    <div className="micro-label text-[var(--accent)]">{t("inc.userVisibleEdgeSli")}</div>
+                    <div className="text-[22px] font-semibold font-mono text-[var(--text)] tabular-nums">
+                      {userVisibleErrDisplay != null
+                        ? `${(100 - userVisibleErrDisplay).toFixed(2)}% (err ${userVisibleErrDisplay}%)`
+                        : "Excluded (Internal-Only)"}
+                    </div>
+                    <div className="text-[12.5px] text-[var(--text-muted)] font-mono">
+                      {sd
+                        ? `${sd.userVisibleErrors} / ${sd.userVisibleTotal} edge user reqs`
+                        : `amp=${incident.retryAmplification}x`}
+                    </div>
+                  </div>
+
+                  <div className="rounded-[12px] border border-[var(--border)] bg-[var(--glass-strong)] p-3.5 space-y-1">
+                    <div className="micro-label">Multi-Window Burn @ {currentObjPct}%</div>
+                    <div className="text-[22px] font-semibold font-mono text-[var(--text)] tabular-nums">
+                      {burnShort.toFixed(1)}x <span className="text-[13px] font-normal text-[var(--text-muted)]">(5m)</span> · {burnLong.toFixed(1)}x <span className="text-[13px] font-normal text-[var(--text-muted)]">(1h)</span>
+                    </div>
+                    <div className="text-[12.5px] text-[var(--text-muted)] font-mono">
+                      budget consumed {incident.budgetConsumedPct.toFixed(1)}% · tier {sd?.firingTier ?? (burnShort >= 14.4 && burnLong >= 14.4 ? "1 (Page)" : burnShort >= 14.4 ? "Monitor" : "OK")}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[12.5px]">
+                  <div className="rounded-[10px] border border-[var(--border)] px-3 py-2">
+                    <div className="text-[var(--text-muted)]">Canary Excluded</div>
+                    <div className="font-mono font-semibold text-[var(--text)] mt-0.5">{canaryExcl} reqs</div>
+                  </div>
+                  <div className="rounded-[10px] border border-[var(--border)] px-3 py-2">
+                    <div className="text-[var(--text-muted)]">429 Rate-Limit Shed</div>
+                    <div className="font-mono font-semibold text-[var(--text)] mt-0.5">{shedExcl} reqs</div>
+                  </div>
+                  <div className="rounded-[10px] border border-[var(--border)] px-3 py-2">
+                    <div className="text-[var(--text-muted)]">Internal Retries</div>
+                    <div className="font-mono font-semibold text-[var(--text)] mt-0.5">{retryExcl} attempts ({incident.retryAmplification}x)</div>
+                  </div>
+                  <div className="rounded-[10px] border border-[var(--border)] px-3 py-2">
+                    <div className="text-[var(--text-muted)]">Off-Edge Services</div>
+                    <div className="font-mono font-semibold text-[var(--text)] mt-0.5">{offEdgeExcl} isolated</div>
+                  </div>
+                </div>
+              </section>
+            );
+          })()}
+
+          {/* PANEL 2: ATTRIBUTION & BOUNDED AGENT TRAJECTORY */}
+          {(activeTab === "all" || activeTab === "attribution") && (
             <div
               role="tabpanel"
               id="panel-attribution"
@@ -812,6 +1008,18 @@ export default function IncidentWorkspacePage() {
               className="grid grid-cols-1 min-[1100px]:grid-cols-3 gap-5"
             >
               <div className="min-[1100px]:col-span-2 ops-card space-y-5 min-w-0">
+                {incident.taintedInputs && (
+                  <div role="alert" className="rounded-[12px] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-[13px] text-[var(--danger)] flex items-start gap-2.5">
+                    <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+                    <div>
+                      <div className="font-semibold">{t("inc.taintedBannerTitle")}</div>
+                      <p className="text-[var(--text-muted)] mt-0.5">
+                        Raw log/commit text contained adversarial instruction injection patterns and was quarantined as untrusted/tainted data before agent planning.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3.5">
                   <div className="flex items-center gap-2.5">
                     <h2 className="card-title">{t("inc.attr.title")}</h2>
@@ -945,6 +1153,28 @@ export default function IncidentWorkspacePage() {
                         {incident.attribution.narrative}
                       </dd>
                     </div>
+                    {incident.evidence.length > 0 && (
+                      <div className="sm:col-span-2 min-w-0">
+                        <dt className="micro-label">Cited Evidence Links (Click to Inspect)</dt>
+                        <dd className="flex flex-wrap gap-2 mt-1.5">
+                          {incident.evidence.slice(0, 10).map((ev) => (
+                            <button
+                              key={ev.id}
+                              type="button"
+                              onClick={() => jumpToEvidence(ev.id)}
+                              className={cn(
+                                "ops-chip font-mono cursor-pointer transition-colors",
+                                ev.joinStatus === "untrusted_flagged"
+                                  ? "ops-chip-warn"
+                                  : "ops-chip-neutral hover:border-[var(--accent)]"
+                              )}
+                            >
+                              {ev.signal.toUpperCase()} · {ev.id}
+                            </button>
+                          ))}
+                        </dd>
+                      </div>
+                    )}
                   </dl>
                 )}
               </div>
@@ -988,14 +1218,14 @@ export default function IncidentWorkspacePage() {
           )}
 
           {/* TAB 3: RECOVERY PLAN */}
-          {activeTab === "plan" && (
+          {(activeTab === "all" || activeTab === "plan") && (
             <div
               role="tabpanel"
               id="panel-plan"
               aria-labelledby="tab-plan"
               className="space-y-4"
             >
-              {/* Autonomy Level Bar */}
+              {/* Autonomy Level Bar + Emergency Kill Switch */}
               <div className="ops-card flex flex-wrap items-center justify-between gap-4 py-4">
                 <div>
                   <div className="card-title">{t("inc.plan.autonomyTitle")}</div>
@@ -1003,24 +1233,41 @@ export default function IncidentWorkspacePage() {
                     {t("inc.plan.autonomyDesc")}
                   </div>
                 </div>
-                <div className="ops-glass inline-flex items-center rounded-[12px] p-1 gap-1">
-                  {(["L0", "L1", "L2", "L3"] as AutonomyLevel[]).map((lvl) => (
-                    <button
-                      key={lvl}
-                      type="button"
-                      disabled={killSwitchActive && lvl !== "L0"}
-                      onClick={() => handleAutonomyChange(lvl)}
-                      className={cn(
-                        "rounded-[8px] px-3 py-1.5 text-[13.5px] font-medium tabular-nums border transition-colors",
-                        incident.autonomyLevel === lvl
-                          ? "bg-[var(--accent-bg)] text-[var(--accent)] border-[var(--accent-border)]"
-                          : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]",
-                        killSwitchActive && lvl !== "L0" && "opacity-40 cursor-not-allowed"
-                      )}
-                    >
-                      {lvl}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="ops-glass inline-flex items-center rounded-[12px] p-1 gap-1">
+                    {(["L0", "L1", "L2", "L3"] as AutonomyLevel[]).map((lvl) => (
+                      <button
+                        key={lvl}
+                        type="button"
+                        disabled={killSwitchActive && lvl !== "L0"}
+                        onClick={() => handleAutonomyChange(lvl)}
+                        className={cn(
+                          "rounded-[8px] px-3 py-1.5 text-[13.5px] font-medium tabular-nums border transition-colors",
+                          incident.autonomyLevel === lvl
+                            ? "bg-[var(--accent-bg)] text-[var(--accent)] border-[var(--accent-border)]"
+                            : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]",
+                          killSwitchActive && lvl !== "L0" && "opacity-40 cursor-not-allowed"
+                        )}
+                      >
+                        {lvl}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const errMsg = await toggleKillSwitch();
+                      if (errMsg) setActionFeedback(errMsg);
+                      else setActionFeedback(killSwitchActive ? "Global Kill Switch cleared." : "Global Kill Switch activated — autonomy locked to L0.");
+                    }}
+                    className={cn(
+                      "ops-btn h-9 px-3 text-[12.5px]",
+                      killSwitchActive ? "ops-btn-primary" : "ops-btn-danger"
+                    )}
+                  >
+                    <Power className="h-3.5 w-3.5" />
+                    {killSwitchActive ? "Reset Kill Switch" : t("inc.killSwitchBtn")}
+                  </button>
                 </div>
               </div>
 
@@ -1113,13 +1360,11 @@ export default function IncidentWorkspacePage() {
                         </button>
                         <button
                           type="button"
-                          disabled={killSwitchActive || Boolean(degradedReason)}
+                          disabled={busyOp || killSwitchActive}
                           title={
                             killSwitchActive
-                              ? "Blocked: Kill Switch active"
-                              : degradedReason
-                                ? "Blocked: Degraded Mode active"
-                                : "Approve and execute idempotent Git PR"
+                              ? "Blocked: Kill Switch active (L0)"
+                              : "Approve and execute idempotent GitOps Revert PR"
                           }
                           onClick={() => handleApproveAction(act.id)}
                           className="ops-btn ops-btn-primary"
@@ -1170,14 +1415,60 @@ export default function IncidentWorkspacePage() {
                         ))}
                       </div>
                     </div>
+
+                    {/* GitOps Revert PR Diff & Simulated infra/mesh Repo */}
+                    {(act.revertPr || (incident.gitopsRepoState && incident.gitopsRepoState.length > 0)) && (
+                      <div className="border-t border-[var(--border)] pt-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="micro-label flex items-center gap-1.5 text-[var(--accent)]">
+                            <GitPullRequest className="h-3.5 w-3.5" />
+                            {t("inc.gitopsPrTitle")}
+                          </div>
+                          {act.revertPr && (
+                            <span className="ops-chip ops-chip-neutral font-mono">
+                              {act.revertPr.prRef} · commit {act.revertPr.revertCommitSha} ({act.revertPr.fromValue} → {act.revertPr.toValue})
+                            </span>
+                          )}
+                        </div>
+                        {act.sagaSteps && act.sagaSteps.length > 0 && (
+                          <div className="flex flex-wrap gap-2">
+                            {act.sagaSteps.map((st, sIdx) => (
+                              <span key={sIdx} className="ops-chip ops-chip-neutral font-mono text-[12px]">
+                                {st.step}: {st.status}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {act.revertPr?.diffUnified && (
+                          <pre className="font-mono text-[12.5px] rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] p-3.5 overflow-x-auto text-[var(--text)]">
+                            {act.revertPr.diffUnified}
+                          </pre>
+                        )}
+                        {incident.gitopsRepoState && incident.gitopsRepoState.length > 0 && (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {incident.gitopsRepoState.map((repo) => (
+                              <div key={repo.repoPath} className="rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] p-3 space-y-2">
+                                <div className="flex items-center justify-between gap-2 font-mono text-[12px]">
+                                  <span className="font-semibold text-[var(--text)]">{repo.repoPath}</span>
+                                  <span className="text-[var(--text-muted)]">sha={repo.lastCommitSha}</span>
+                                </div>
+                                <pre className="font-mono text-[12px] text-[var(--text-muted)] overflow-x-auto whitespace-pre-wrap">
+                                  {repo.configYaml}
+                                </pre>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ))
               )}
             </div>
           )}
 
-          {/* TAB 4: EXECUTION & VERIFICATION */}
-          {activeTab === "verification" && (
+          {/* TAB 4: EXECUTION, VERIFICATION & PIR */}
+          {(activeTab === "all" || activeTab === "verification") && (
             <div
               role="tabpanel"
               id="panel-verification"
@@ -1235,21 +1526,80 @@ export default function IncidentWorkspacePage() {
                   onClick={handleCloseIncident}
                   disabled={
                     busyOp ||
-                    incident.status === "RESOLVED" ||
+                    incident.status === "RESOLVED"
+                  }
+                  title={
                     !incident.verification.symptomResolved
+                      ? "Triggers 409 VERIFICATION_REQUIRED until recovery is verified"
+                      : "Close incident and auto-generate PIR"
                   }
                   className="ops-btn ops-btn-primary"
                 >
                   <Lock className="h-4 w-4" />
-                  {incident.status === "RESOLVED" ? "Incident Closed" : t("inc.verif.closeGate")}
+                  {incident.status === "RESOLVED" ? "Incident Closed & PIR Saved" : t("inc.closeAndPir")}
                 </button>
               </div>
+
+              {incident.pir && (
+                <div className="rounded-[12px] border border-[var(--ok-border)] bg-[var(--ok-bg)] p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="micro-label text-[var(--ok)]">Post-Incident Review (PIR) Generated</span>
+                    <BSTTime iso={incident.pir.generatedAtBst} />
+                  </div>
+                  <p className="text-[14px] font-medium text-[var(--text)]">{incident.pir.summary}</p>
+                  <div className="text-[13px] text-[var(--text-muted)] space-y-1">
+                    <div><strong className="text-[var(--text)]">Root Cause:</strong> {incident.pir.rootCause}</div>
+                    <div><strong className="text-[var(--text)]">Impact:</strong> {incident.pir.impact}</div>
+                    {incident.pir.lessonsLearned.length > 0 && (
+                      <ul className="list-disc pl-5 pt-1">
+                        {incident.pir.lessonsLearned.map((l, idx) => (
+                          <li key={idx}>{l}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
-          {/* TAB 5: AGENT TRAJECTORY */}
-          {activeTab === "trajectory" && (
-            <div role="tabpanel" id="panel-trajectory" aria-labelledby="tab-trajectory">
+          {/* TAB 5: BOUNDED AGENT TRAJECTORY STEPPER */}
+          {(activeTab === "all" || activeTab === "trajectory") && (
+            <div role="tabpanel" id="panel-trajectory" aria-labelledby="tab-trajectory" className="space-y-3">
+              <div className="ops-card space-y-3 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="card-title">{t("inc.agentStepperTitle")}</h2>
+                  <span className="text-[12.5px] font-mono text-[var(--text-muted)]">
+                    {incident.trajectory.length} steps recorded
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {(["Observe", "Plan", "Act", "Reflect"] as const).map((ph) => {
+                    const phSteps = incident.trajectory.filter((s) => s.phase === ph);
+                    const hasFlag = phSteps.some((s) => s.guardrailDecision === "FLAGGED_UNTRUSTED" || s.guardrailDecision === "DENY");
+                    return (
+                      <div
+                        key={ph}
+                        className={cn(
+                          "rounded-[10px] border px-3 py-2",
+                          hasFlag
+                            ? "border-[var(--danger-border)] bg-[var(--danger-bg)]"
+                            : phSteps.length > 0
+                            ? "border-[var(--ok-border)] bg-[var(--ok-bg)]"
+                            : "border-[var(--border)] bg-[var(--glass-strong)]"
+                        )}
+                      >
+                        <div className="font-mono text-[12px] font-semibold uppercase text-[var(--text)]">
+                          {ph}
+                        </div>
+                        <div className="text-[12px] text-[var(--text-muted)] mt-0.5">
+                          {phSteps.length > 0 ? `${phSteps.length} step(s)` : "pending"}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
               {incident.trajectory.length === 0 ? (
                 <EmptyState
                   title={t("inc.traj.emptyTitle")}
@@ -1289,7 +1639,12 @@ export default function IncidentWorkspacePage() {
                             </div>
                           </td>
                           <td className="px-4 text-[14px] text-[var(--text-muted)]">
-                            {stepRow.resultSummary}
+                            <div>{stepRow.resultSummary}</div>
+                            {stepRow.guardrailDetails && stepRow.guardrailDetails.length > 0 && (
+                              <div className="font-mono text-[12px] text-[var(--warn)] mt-1">
+                                {stepRow.guardrailDetails.join(" · ")}
+                              </div>
+                            )}
                           </td>
                           <td className="px-4 whitespace-nowrap">
                             <StatusBadge status={stepRow.guardrailDecision} />
@@ -1307,7 +1662,7 @@ export default function IncidentWorkspacePage() {
           )}
 
           {/* TAB 6: AUDIT TIMELINE */}
-          {activeTab === "audit" && (
+          {(activeTab === "all" || activeTab === "audit") && (
             <div
               role="tabpanel"
               id="panel-audit"
@@ -1339,6 +1694,81 @@ export default function IncidentWorkspacePage() {
                   <BSTTime iso={ev.timestamp} />
                 </div>
               ))}
+            </div>
+          )}
+
+          {/* EVIDENCE INSPECTOR (renders below or when Evidence tab focused) */}
+          {(activeTab === "all" || activeTab === "evidence") && (
+            <div
+              role="tabpanel"
+              id="panel-evidence"
+              aria-labelledby="tab-evidence"
+              className="space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="section-title">Correlated Evidence ({incident.evidence.length})</h2>
+                {selectedEvidenceId && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEvidenceId(null)}
+                    className="text-[12.5px] text-[var(--accent)] hover:underline"
+                  >
+                    Clear highlight ({selectedEvidenceId})
+                  </button>
+                )}
+              </div>
+              {incident.evidence.length === 0 ? (
+                <EmptyState
+                  title={t("inc.ev.emptyTitle")}
+                  description={t("inc.ev.emptyDesc")}
+                />
+              ) : (
+                incident.evidence.map((ev) => (
+                  <div
+                    key={ev.id}
+                    id={`evidence-card-${ev.id}`}
+                    className={cn(
+                      "ops-card space-y-3 transition-shadow",
+                      selectedEvidenceId === ev.id && "ring-2 ring-[var(--accent)]"
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-[14.5px] font-semibold text-[var(--text)]">
+                          {ev.id}
+                        </span>
+                        <span className="ops-chip ops-chip-neutral font-mono uppercase">
+                          {ev.signal}
+                        </span>
+                        <span className="text-[14px] font-medium text-[var(--text-muted)]">
+                          {ev.source}
+                        </span>
+                        <StatusBadge
+                          status={
+                            ev.joinStatus === "gap"
+                              ? "NEEDS_REVIEW"
+                              : ev.joinStatus === "untrusted_flagged"
+                              ? "FLAGGED_UNTRUSTED"
+                              : ev.joinStatus === "orphan_client_span"
+                              ? "AWAITING_APPROVAL"
+                              : "ALLOW"
+                          }
+                        />
+                      </div>
+                      <BSTTime iso={ev.timestamp} />
+                    </div>
+                    <p className="text-[15px] text-[var(--text)]">{ev.summary}</p>
+                    {ev.query && (
+                      <div className="font-mono text-[13.5px] text-[var(--accent)] bg-[var(--accent-bg)] rounded-[10px] px-3.5 py-2.5 border border-[var(--accent-border)] overflow-x-auto">
+                        query: {ev.query}
+                      </div>
+                    )}
+                    <pre className="font-mono text-[13.5px] text-[var(--text-muted)] bg-[var(--glass-strong)] rounded-[10px] p-3.5 border border-[var(--border)] overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
+                      {ev.rawSnippet}
+                    </pre>
+                  </div>
+                ))
+              )}
             </div>
           )}
         </>

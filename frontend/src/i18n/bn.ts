@@ -237,6 +237,18 @@ export const bn: Partial<Record<I18nKey, string>> = {
   "scenarios.openIncident": "ইনসিডেন্ট খুলুন",
   "inc.runGemini": "Gemini AI চালান",
   "inc.generatePir": "PIR তৈরি করুন",
+  "inc.honestMathTitle": "সঠিক SLI ও এক্সক্লুশন বিশ্লেষণ",
+  "inc.rawDashboardErr": "কাঁচা ড্যাশবোর্ড ত্রুটি",
+  "inc.userVisibleEdgeSli": "ব্যবহারকারী-দৃশ্যমান এজ SLI",
+  "inc.liveSloTarget": "লাইভ SLO লক্ষ্য",
+  "inc.recomputeSlo": "বার্ন পুনরায় গণনা",
+  "inc.degradedModeBadge": "ডিগ্রেডেড মোড",
+  "inc.taintedBannerTitle": "অবিশ্বস্ত ইনপুট শনাক্ত (প্রম্পট ইনজেকশন সুরক্ষা)",
+  "inc.agentStepperTitle": "বাউন্ডেড এজেন্ট ট্র্যাজেক্টরি (OBSERVE → PLAN → ACT → REFLECT)",
+  "inc.gitopsPrTitle": "GitOps রিভার্ট PR ও সিমুলেটেড infra/mesh রিপো",
+  "inc.closeAndPir": "ইনসিডেন্ট বন্ধ ও PIR তৈরি",
+  "inc.killSwitchBtn": "জরুরি কিল সুইচ (L0)",
+  "scenarios.liveIngestBtn": "টেলিমেট্রি ইনজেস্ট (ফিক্সচার / লাইভ OTel)",
 
   // Auth / Login / Signup
   "nav.auth": "অপারেটর সাইন ইন",

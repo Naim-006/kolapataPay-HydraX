@@ -184,11 +184,11 @@ export function OpsProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    if (!hasSessionHint()) {
-      setAuthChecked(true);
-      return;
-    }
     (async () => {
+      if (!hasSessionHint()) {
+        if (active) setAuthChecked(true);
+        return;
+      }
       try {
         const me = await getMeRequest();
         if (!active) return;

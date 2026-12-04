@@ -11,7 +11,9 @@ from backend.adapters.persistence.orm import (
     AttributionRow,
     ChangeEventRow,
     EvidenceItemRow,
+    IncidentRow,
     OperatorCorrectionRow,
+    PostIncidentReviewRow,
 )
 from backend.api.deps import get_incident_service
 from backend.application.service import IncidentCommandService
@@ -79,6 +81,40 @@ def list_corrections(
                 "created_at_bst": format_bst(r.created_at),
             }
             for r in rows
+        ],
+    }
+
+
+@router.get("/learning/pirs")
+def list_pirs(
+    session: Session = Depends(get_db),
+    _user: AuthenticatedUser = Depends(require_perm("incidents:read")),
+) -> dict[str, Any]:
+    rows = session.execute(
+        select(PostIncidentReviewRow, IncidentRow)
+        .join(IncidentRow, PostIncidentReviewRow.incident_id == IncidentRow.id)
+        .order_by(PostIncidentReviewRow.generated_at.desc())
+    ).all()
+    return {
+        "count": len(rows),
+        "pirs": [
+            {
+                "id": str(pir.id),
+                "incident_id": str(inc.id),
+                "incident_key": inc.incident_key,
+                "title": inc.title,
+                "service": inc.service,
+                "severity": inc.severity,
+                "budget_consumed_pct": inc.budget_consumed_pct,
+                "summary": pir.summary,
+                "timeline": pir.timeline,
+                "root_cause": pir.root_cause,
+                "impact": pir.impact,
+                "lessons_learned": pir.lessons_learned,
+                "calibration_snapshot": pir.calibration_snapshot,
+                "generated_at_bst": format_bst(pir.generated_at),
+            }
+            for pir, inc in rows
         ],
     }
 

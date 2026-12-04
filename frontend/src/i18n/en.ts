@@ -235,6 +235,18 @@ export const en = {
   "scenarios.openIncident": "Open Incident",
   "inc.runGemini": "Run Gemini AI",
   "inc.generatePir": "Generate PIR",
+  "inc.honestMathTitle": "Honest Math & Exclusion Breakdown",
+  "inc.rawDashboardErr": "Raw Dashboard Error",
+  "inc.userVisibleEdgeSli": "User-Visible Edge SLI",
+  "inc.liveSloTarget": "Live SLO Target",
+  "inc.recomputeSlo": "Recalculate Burn",
+  "inc.degradedModeBadge": "Degraded Mode",
+  "inc.taintedBannerTitle": "Untrusted Input Flagged (Prompt Injection Defense)",
+  "inc.agentStepperTitle": "Bounded Agent Trajectory (OBSERVE → PLAN → ACT → REFLECT)",
+  "inc.gitopsPrTitle": "GitOps Revert PR & Simulated infra/mesh Repo",
+  "inc.closeAndPir": "Close Incident & Generate PIR",
+  "inc.killSwitchBtn": "Emergency Kill Switch (L0)",
+  "scenarios.liveIngestBtn": "Ingest Telemetry (Fixture / Live OTel)",
 
   // Auth / Login / Signup
   "nav.auth": "Operator Sign In",

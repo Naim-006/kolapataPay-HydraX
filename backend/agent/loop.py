@@ -243,6 +243,8 @@ class BoundedAgentLoop:
                     )
 
                 tool_result = ToolRegistry.execute(tool_name, tool_args, tool_ctx)
+                if tool_result.get("degraded_mode"):
+                    degraded_mode = True
                 tool_calls += 1
                 called_tools.append(tool_name)
                 if tool_name == "list_changes":

@@ -7,6 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from backend.adapters.telemetry.live import LiveTelemetryUnavailableError
 from backend.agent.tools import ALLOWLISTED_TOOLS, TOOL_ARG_SCHEMAS, WRITE_TOOLS
 from backend.domain.models import ensure_utc
 from backend.domain.ports import ChangeEventPort, LogQuery, MetricsQuery, RemediationPort, TraceQuery
@@ -55,7 +56,10 @@ class ToolRegistry:
                 return {"status": "unavailable", "detail": "MetricsQuery port not configured", "series": []}
             start = ensure_utc(args["start"]) if args["start"] else ctx.window_start
             end = ensure_utc(args["end"]) if args["end"] else ctx.window_end
-            series = ctx.metrics.query_range(args["query"], start, end, step_seconds=args["step_seconds"])
+            try:
+                series = ctx.metrics.query_range(args["query"], start, end, step_seconds=args["step_seconds"])
+            except LiveTelemetryUnavailableError as exc:
+                return {"status": "unavailable", "degraded_mode": True, "detail": str(exc), "series": []}
             for s in series:
                 ctx.collected_evidence_ids.add(s.id)
             return {
@@ -72,7 +76,10 @@ class ToolRegistry:
                 return {"status": "unavailable", "detail": "LogQuery port not configured", "logs": []}
             start = ensure_utc(args["start"]) if args["start"] else ctx.window_start
             end = ensure_utc(args["end"]) if args["end"] else ctx.window_end
-            lines = ctx.logs.query_logs(args["query"], start, end, limit=args["limit"])
+            try:
+                lines = ctx.logs.query_logs(args["query"], start, end, limit=args["limit"])
+            except LiveTelemetryUnavailableError as exc:
+                return {"status": "unavailable", "degraded_mode": True, "detail": str(exc), "logs": []}
             for line in lines:
                 ctx.collected_evidence_ids.add(line.id)
             return {
@@ -95,7 +102,10 @@ class ToolRegistry:
         if tool_name == "get_trace":
             if ctx.traces is None:
                 return {"status": "unavailable", "detail": "TraceQuery port not configured", "spans": []}
-            spans = ctx.traces.get_trace(args["trace_id"])
+            try:
+                spans = ctx.traces.get_trace(args["trace_id"])
+            except LiveTelemetryUnavailableError as exc:
+                return {"status": "unavailable", "degraded_mode": True, "detail": str(exc), "spans": []}
             for sp in spans:
                 ctx.collected_evidence_ids.add(sp.id)
             return {

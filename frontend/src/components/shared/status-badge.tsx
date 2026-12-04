@@ -9,7 +9,9 @@ function resolveTone(status: string): StatusTone {
     case "RESOLVED":
     case "CLEARED":
     case "healthy":
+    case "ok":
     case "CLOSED":
+    case "closed":
     case "ALLOW":
     case "executed":
     case "approved":
@@ -21,14 +23,17 @@ function resolveTone(status: string): StatusTone {
     case "UNATTRIBUTED":
     case "FALLBACK":
     case "FLAGGED_UNTRUSTED":
+    case "half_open":
     case "pending":
       return "warn";
     case "SEV-1":
     case "ESCALATED":
     case "FIRING":
+    case "firing":
     case "DENY":
     case "refused":
     case "OPEN":
+    case "open":
     case "degraded":
       return "danger";
     default:

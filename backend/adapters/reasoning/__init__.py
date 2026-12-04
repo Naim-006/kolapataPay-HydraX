@@ -7,6 +7,7 @@ from typing import Literal
 from backend.adapters.reasoning.fault_adapter import FaultAdapter
 from backend.adapters.reasoning.llm_adapter import LLMAdapter
 from backend.adapters.reasoning.rules_adapter import RulesAdapter
+from backend.adapters.resilience import CircuitBreaker
 from backend.config import Settings, get_settings
 from backend.domain.ports import ReasoningPort
 
@@ -24,6 +25,7 @@ def create_reasoning_adapter(
     *,
     mode: str | None = None,
     fault_id: str | None = None,
+    circuit_breaker: CircuitBreaker | None = None,
 ) -> ReasoningPort:
     """Instantiate ReasoningPort for the configured REASONING_ADAPTER mode."""
     cfg = settings or get_settings()
@@ -39,6 +41,7 @@ def create_reasoning_adapter(
         api_key=cfg.llm_api_key,
         endpoint=cfg.llm_endpoint,
         timeout_seconds=cfg.llm_timeout_seconds,
+        circuit_breaker=circuit_breaker,
     )
 
 

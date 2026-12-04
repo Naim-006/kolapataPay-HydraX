@@ -218,14 +218,34 @@ export async function getIncidentDetailRequest(
 
 export async function runScenarioRequest(
   scenarioId: string,
-  opts: { variant?: string | null; corrected?: boolean } = {}
+  opts: { variant?: string | null; corrected?: boolean; telemetry_mode?: "fixture" | "live" } = {}
 ): Promise<Record<string, unknown>> {
   return apiFetch(`/scenarios/${encodeURIComponent(scenarioId)}/run`, {
     method: "POST",
     body: JSON.stringify({
       variant: opts.variant ?? null,
       corrected: opts.corrected ?? true,
+      telemetry_mode: opts.telemetry_mode ?? "fixture",
     }),
+  });
+}
+
+export async function ingestTelemetryRequest(payload: {
+  mode: "live" | "fixture" | "auto";
+  service: string;
+  title?: string;
+  window_minutes?: number;
+  scenario_id?: string | null;
+  variant?: string | null;
+  fallback_to_fixture?: boolean;
+  raw_logs?: unknown[];
+  raw_metrics?: Record<string, unknown>[];
+  raw_spans?: Record<string, unknown>[];
+  raw_changes?: Record<string, unknown>[];
+}): Promise<Record<string, unknown>> {
+  return apiFetch("/telemetry/ingest", {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }
 
@@ -233,6 +253,7 @@ export async function recomputeSloRequest(payload: {
   service: string;
   objective?: number;
   window_days?: number;
+  incident_id?: string;
 }): Promise<Record<string, unknown>> {
   return apiFetch("/slo/recompute", {
     method: "POST",
@@ -244,6 +265,7 @@ export async function updateSloConfigRequest(payload: {
   service: string;
   objective?: number;
   window_days?: number;
+  incident_id?: string;
 }): Promise<Record<string, unknown>> {
   return apiFetch("/slo/config", {
     method: "PUT",
@@ -291,6 +313,7 @@ export async function runAgentRequest(
   incidentId: string,
   payload: {
     reasoning_mode?: "llm" | "rules" | "fault";
+    telemetry_mode?: "fixture" | "live";
     fault_id?: string | null;
     service?: string;
   } = {}
@@ -414,6 +437,14 @@ export async function getCalibrationRequest(): Promise<Record<string, unknown>> 
 
 export async function listCorrectionsRequest(): Promise<Record<string, unknown>> {
   return apiFetch("/learning/corrections");
+}
+
+export async function listPirsRequest(): Promise<Record<string, unknown>> {
+  return apiFetch("/learning/pirs");
+}
+
+export async function listGitOpsConfigsRequest(): Promise<Record<string, unknown>> {
+  return apiFetch("/gitops/configs");
 }
 
 export async function getPlatformHealthRequest(): Promise<Record<string, unknown>> {
@@ -545,13 +576,21 @@ export function mapTrajectorySteps(rawSteps: Record<string, unknown>[]): Traject
       : [];
     const failed = verdicts.some((v) => v.passed === false);
     const flagged = verdicts.some((v) =>
-      String(v.code || "").includes("INJECTION")
+      String(v.code || "").includes("INJECTION") || String(v.code || "").includes("TAINT")
+    );
+    const degraded = verdicts.some((v) =>
+      String(v.code || "").includes("FALLBACK") || String(v.code || "").includes("DEGRADED")
     );
     const guardrailDecision: TrajectoryStep["guardrailDecision"] = flagged
       ? "FLAGGED_UNTRUSTED"
+      : degraded
+      ? "FALLBACK"
       : failed
       ? "DENY"
       : "ALLOW";
+    const guardrailDetails = verdicts
+      .map((v) => `${String(v.layer || "guard")}:${String(v.code || "")} — ${String(v.reason || "")}`)
+      .filter(Boolean);
 
     return {
       step: Number(st.step_index ?? idx) + 1,
@@ -564,6 +603,7 @@ export function mapTrajectorySteps(rawSteps: Record<string, unknown>[]): Traject
           JSON.stringify(st.result || st.tool_result || {})
       ),
       guardrailDecision,
+      guardrailDetails,
       durationMs: Number(st.duration_ms ?? 0),
       tokens: Number(st.tokens ?? 0),
     };
@@ -636,6 +676,39 @@ export function mapBackendIncidentToUi(
         ? "dry_run_ok"
         : "not_run";
 
+    const resPayload = (a.result_payload as Record<string, unknown> | undefined) || {};
+    const sagaState = (a.saga_state as Record<string, unknown> | undefined) || {};
+    const rawRevertPr =
+      (resPayload.revert_pr as Record<string, unknown> | undefined) ||
+      (sagaState.revert_pr as Record<string, unknown> | undefined) ||
+      null;
+    const revertPr = rawRevertPr
+      ? {
+          prRef: String(rawRevertPr.pr_ref || sagaState.pr_ref || "PR-revert"),
+          target: String(rawRevertPr.target || a.target || ""),
+          objectKind: String(rawRevertPr.object_kind || "DestinationRule"),
+          objectName: String(rawRevertPr.object_name || a.target || ""),
+          fieldPath: String(rawRevertPr.field_path || ""),
+          fromValue: String(rawRevertPr.from_value ?? ""),
+          toValue: String(rawRevertPr.to_value ?? ""),
+          revertedCommitSha: rawRevertPr.reverted_commit_sha
+            ? String(rawRevertPr.reverted_commit_sha)
+            : null,
+          revertCommitSha: String(
+            rawRevertPr.revert_commit_sha || resPayload.revert_commit_sha || ""
+          ),
+          repoPath: String(rawRevertPr.repo_path || "infra/mesh/manifest.yaml"),
+          diffUnified: String(rawRevertPr.diff_unified || resPayload.diff_unified || ""),
+          restoredYaml: rawRevertPr.restored_yaml ? String(rawRevertPr.restored_yaml) : undefined,
+        }
+      : null;
+
+    const rawSagaSteps = Array.isArray(sagaState.steps)
+      ? (sagaState.steps as Record<string, unknown>[])
+      : Array.isArray(resPayload.steps)
+      ? (resPayload.steps as Record<string, unknown>[])
+      : [];
+
     return {
       id: String(a.id),
       ladderLevel: asLadderLevel(plan.ladder_step || a.action_type),
@@ -649,6 +722,18 @@ export function mapBackendIncidentToUi(
       approvalState,
       executionState,
       guards,
+      revertPr,
+      sagaStatus: sagaState.saga_status
+        ? String(sagaState.saga_status)
+        : resPayload.saga_status
+        ? String(resPayload.saga_status)
+        : null,
+      sagaSteps: rawSagaSteps.map((s) => ({
+        step: String(s.step || ""),
+        status: String(s.status || ""),
+        detail: String(s.detail || ""),
+      })),
+      parameters: (a.parameters as Record<string, unknown> | undefined) || {},
       provenance: "measured",
     };
   });
@@ -695,6 +780,22 @@ export function mapBackendIncidentToUi(
   const sevVal = String(raw.severity || "UNATTRIBUTED") as Severity;
   const autoVal = String(raw.autonomy_level || "L1") as AutonomyLevel;
 
+  const gitopsRepoRaw = Array.isArray(raw.gitops_repo_state)
+    ? (raw.gitops_repo_state as Record<string, unknown>[])
+    : [];
+  const rawPir = (raw.pir as Record<string, unknown> | null) || null;
+  const ctxMeta = (blast.context as Record<string, unknown> | undefined) || {};
+  const taintedFlag =
+    Boolean(raw.tainted_inputs) ||
+    evidence.some((e) => e.joinStatus === "untrusted_flagged") ||
+    eventsRaw.some((ev) => String(ev.event_type) === "prompt_injection_detected");
+  const degradedFlag = Boolean(raw.degraded_mode ?? ctxMeta.degraded_mode);
+  const degradedReasonsRaw = Array.isArray(raw.degraded_reasons)
+    ? (raw.degraded_reasons as string[])
+    : Array.isArray(ctxMeta.degraded_reasons)
+    ? (ctxMeta.degraded_reasons as string[])
+    : [];
+
   return {
     id: String(raw.id),
     scenarioCode: String(raw.scenario_ref || "LIVE"),
@@ -729,6 +830,84 @@ export function mapBackendIncidentToUi(
         ? (attr?.missing_evidence as string[] | undefined)?.join(", ") ||
           "Operator review or missing evidence required."
         : null,
+    taintedInputs: taintedFlag,
+    degradedMode: degradedFlag,
+    degradedReasons: degradedReasonsRaw,
+    sloDetails: sloEv
+      ? {
+          objective: Number(sloEv.objective ?? 0.999),
+          windowDays: Number(sloEv.window_days ?? 30),
+          rawTotal: Number(sloEv.raw_total ?? 0),
+          rawErrors: Number(sloEv.raw_errors ?? 0),
+          rawSli: sloEv.raw_sli != null ? Number(sloEv.raw_sli) : null,
+          rawErrorRate: sloEv.raw_error_rate != null ? Number(sloEv.raw_error_rate) : null,
+          userVisibleTotal: Number(sloEv.user_visible_total ?? 0),
+          userVisibleErrors: Number(sloEv.user_visible_errors ?? 0),
+          userVisibleSli:
+            sloEv.user_visible_sli != null ? Number(sloEv.user_visible_sli) : null,
+          userVisibleErrorRate:
+            sloEv.user_visible_error_rate != null
+              ? Number(sloEv.user_visible_error_rate)
+              : null,
+          canaryTotal: Number(sloEv.canary_total ?? 0),
+          canaryErrors: Number(sloEv.canary_errors ?? 0),
+          canaryErrorRate: Number(sloEv.canary_error_rate ?? 0),
+          shedCount: Number(sloEv.shed_count ?? 0),
+          shedRate: Number(sloEv.shed_rate ?? 0),
+          retryAttempts: Number(sloEv.retry_attempts ?? 0),
+          internalTotalAttempts: Number(
+            sloEv.internal_total_attempts ?? sloEv.raw_total ?? 0
+          ),
+          internalFailedAttempts: Number(
+            sloEv.internal_failed_attempts ?? sloEv.raw_errors ?? 0
+          ),
+          internalErrorRate: Number(sloEv.internal_error_rate ?? 0),
+          loadAmplification: Number(sloEv.load_amplification ?? 1),
+          burnRateShort: Number(sloEv.burn_rate_short ?? 0),
+          firingTier: sloEv.firing_tier != null ? Number(sloEv.firing_tier) : null,
+          budgetRemainingPct: Number(sloEv.budget_remaining_pct ?? 100),
+          budgetConsumedPct: Number(sloEv.budget_consumed_pct ?? 0),
+          excludedCounts: (sloEv.excluded_counts as Record<string, number>) || {},
+          exclusionsDetail: Array.isArray(sloEv.exclusions_detail)
+            ? (sloEv.exclusions_detail as {
+                rule: string;
+                excluded_count: number;
+                reason?: string;
+              }[])
+            : [],
+          burnRatesByTier: (sloEv.burn_rates_by_tier as Record<string, number>) || {},
+          longWindowAssumption:
+            (sloEv.long_window_assumption as Record<string, unknown>) || {},
+        }
+      : undefined,
+    gitopsRepoState: gitopsRepoRaw.map((g) => ({
+      repoPath: String(g.repo_path || ""),
+      objectKind: String(g.object_kind || ""),
+      objectName: String(g.object_name || ""),
+      configData: (g.config_data as Record<string, unknown>) || {},
+      configYaml: String(g.config_yaml || ""),
+      lastCommitSha: String(g.last_commit_sha || ""),
+      lastPrRef: g.last_pr_ref ? String(g.last_pr_ref) : null,
+      updatedBy: String(g.updated_by || "system"),
+      updatedAtBst: String(g.updated_at_bst || ""),
+    })),
+    pir: rawPir
+      ? {
+          id: String(rawPir.id || ""),
+          summary: String(rawPir.summary || ""),
+          timeline: Array.isArray(rawPir.timeline)
+            ? (rawPir.timeline as Record<string, unknown>[])
+            : [],
+          rootCause: String(rawPir.root_cause || ""),
+          impact: String(rawPir.impact || ""),
+          lessonsLearned: Array.isArray(rawPir.lessons_learned)
+            ? (rawPir.lessons_learned as string[])
+            : [],
+          calibrationSnapshot:
+            (rawPir.calibration_snapshot as Record<string, unknown>) || {},
+          generatedAtBst: String(rawPir.generated_at_bst || ""),
+        }
+      : null,
     attribution: {
       status: attr
         ? attr.abstained

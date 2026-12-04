@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Literal
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
-from backend.api.deps import get_incident_service
+from backend.adapters.telemetry import create_telemetry_adapters
+from backend.adapters.telemetry.live import LiveTelemetryUnavailableError
+from backend.api.deps import get_circuit_breakers, get_incident_service
+from backend.application.fixture_loader import load_fixture_bundle
 from backend.application.service import IncidentCommandService
 from backend.auth.dependencies import AuthenticatedUser, require_perm
 from backend.domain.models import ChangeEventRecord, LogLine, MetricSeries, RequestObservation
@@ -19,6 +22,7 @@ router = APIRouter(prefix="/scenarios", tags=["scenarios"])
 class RunScenarioRequest(BaseModel):
     variant: str | None = None
     corrected: bool = True
+    telemetry_mode: Literal["fixture", "live"] = "fixture"
 
 
 class CustomScenarioRequest(BaseModel):
@@ -155,11 +159,57 @@ def run_custom_scenario(
 @router.post("/{scenario_id}/run")
 def run_scenario(
     scenario_id: str,
+    request: Request,
     payload: RunScenarioRequest | None = None,
     svc: IncidentCommandService = Depends(get_incident_service),
     user: AuthenticatedUser = Depends(require_perm("scenarios:run")),
 ) -> dict[str, Any]:
     req = payload or RunScenarioRequest()
+    if req.telemetry_mode == "live":
+        settings = request.app.state.settings
+        breakers = get_circuit_breakers(request)
+        bundle = load_fixture_bundle(settings.fixtures_dir, scenario_id, variant=req.variant, corrected=req.corrected)
+        metrics_port, log_port, trace_port = create_telemetry_adapters(
+            settings,
+            mode="live",
+            prometheus_breaker=breakers.get("prometheus"),
+            loki_breaker=breakers.get("loki"),
+            tempo_breaker=breakers.get("tempo"),
+        )
+        degraded_reasons: list[str] = []
+        live_metrics = list(bundle["metrics"])
+        live_logs = list(bundle["logs"])
+        live_spans = list(bundle["spans"])
+        try:
+            queried_m = metrics_port.query_range(bundle["service"], bundle["start_dt"], bundle["end_dt"])
+            if queried_m:
+                live_metrics = queried_m
+        except LiveTelemetryUnavailableError as exc:
+            degraded_reasons.append(f"prometheus: {exc}")
+        try:
+            queried_l = log_port.query_logs(bundle["service"], bundle["start_dt"], bundle["end_dt"])
+            if queried_l:
+                live_logs = queried_l
+        except LiveTelemetryUnavailableError as exc:
+            degraded_reasons.append(f"loki: {exc}")
+        try:
+            queried_t = trace_port.query_traces(bundle["service"], bundle["start_dt"], bundle["end_dt"])
+            if queried_t:
+                live_spans = queried_t
+        except LiveTelemetryUnavailableError as exc:
+            degraded_reasons.append(f"tempo: {exc}")
+        bundle["metrics"] = live_metrics
+        bundle["logs"] = live_logs
+        bundle["spans"] = live_spans
+        if degraded_reasons:
+            bundle["degraded_mode"] = True
+            bundle["degraded_reasons"] = degraded_reasons
+        return svc.run_telemetry_bundle(
+            bundle,
+            actor=user.email,
+            actor_role=user.role.value,
+            scenario_ref=req.variant or scenario_id.upper(),
+        )
     return svc.trigger_scenario(
         scenario_id,
         variant=req.variant,

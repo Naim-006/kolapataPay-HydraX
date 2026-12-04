@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Literal
 
+from backend.adapters.resilience import CircuitBreaker
 from backend.adapters.telemetry.fixture import FixtureTelemetryAdapter
 from backend.adapters.telemetry.live import LokiLogAdapter, PrometheusMetricsAdapter, TempoTraceAdapter
 from backend.config import Settings, get_settings
@@ -24,6 +25,9 @@ def create_telemetry_adapters(
     fixture_data: dict[str, Any] | None = None,
     fixture_path: str | Path | None = None,
     mode: str | None = None,
+    prometheus_breaker: CircuitBreaker | None = None,
+    loki_breaker: CircuitBreaker | None = None,
+    tempo_breaker: CircuitBreaker | None = None,
 ) -> tuple[MetricsQuery, LogQuery, TraceQuery]:
     """Instantiate (MetricsQuery, LogQuery, TraceQuery) for the configured TELEMETRY_ADAPTER mode."""
     cfg = settings or get_settings()
@@ -32,9 +36,9 @@ def create_telemetry_adapters(
         adapter = FixtureTelemetryAdapter(fixture_data=fixture_data, fixture_path=fixture_path)
         return adapter, adapter, adapter
     return (
-        PrometheusMetricsAdapter(cfg.prometheus_url),
-        LokiLogAdapter(cfg.loki_url),
-        TempoTraceAdapter(cfg.tempo_url),
+        PrometheusMetricsAdapter(cfg.prometheus_url, circuit_breaker=prometheus_breaker),
+        LokiLogAdapter(cfg.loki_url, circuit_breaker=loki_breaker),
+        TempoTraceAdapter(cfg.tempo_url, circuit_breaker=tempo_breaker),
     )
 
 

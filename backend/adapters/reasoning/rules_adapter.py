@@ -49,7 +49,7 @@ class RulesAdapter:
             }
 
         # Blind spot / missing evidence -> ask_operator
-        if missing_evidence and not known_ids:
+        if missing_evidence and (not known_ids or (not logs and not changes)):
             return {
                 "phase": "PLAN",
                 "reasoning_summary": "Insufficient telemetry/change evidence; requesting operator clarification.",

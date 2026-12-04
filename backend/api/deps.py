@@ -6,7 +6,23 @@ from fastapi import Request
 from backend.adapters.clock import SystemClock
 from backend.adapters.persistence.store import PostgresAuditStore
 from backend.adapters.remediation import build_remediation_adapter
+from backend.adapters.resilience import CircuitBreaker
 from backend.application.service import IncidentCommandService
+
+
+def get_circuit_breakers(request: Request) -> dict[str, CircuitBreaker]:
+    breakers = getattr(request.app.state, "circuit_breakers", None)
+    if breakers is None:
+        settings = getattr(request.app.state, "settings", None)
+        llm_key = f"llm-{(settings.llm_provider if settings else 'gemini').lower()}"
+        breakers = {
+            "prometheus": CircuitBreaker("prometheus"),
+            "loki": CircuitBreaker("loki"),
+            "tempo": CircuitBreaker("tempo"),
+            llm_key: CircuitBreaker(llm_key),
+        }
+        request.app.state.circuit_breakers = breakers
+    return breakers
 
 
 def get_audit_store(request: Request) -> PostgresAuditStore:

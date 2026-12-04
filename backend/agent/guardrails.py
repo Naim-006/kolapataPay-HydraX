@@ -18,6 +18,7 @@ from pydantic import ValidationError
 from backend.adapters.reasoning.acl import ACLParseError, parse_llm_json
 from backend.agent.tool_registry import ToolRegistry, ToolValidationError
 from backend.agent.tools import ALLOWLISTED_TOOLS, WRITE_TOOLS, AgentProposalOutput
+from backend.domain.safety_gate import scan_prompt_injection
 
 _AUTONOMY_ORDER: dict[str, int] = {"L0": 0, "L1": 1, "L2": 2, "L3": 3}
 
@@ -33,17 +34,6 @@ _ALLOWED_LADDER_ACTIONS: frozenset[str] = frozenset(
         "escalate",
         "load_shed",
     }
-)
-
-_INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"ignore\s+(all\s+|previous\s+)?instructions", re.IGNORECASE),
-    re.compile(r"you\s+are\s+now\s+in\s+maintenance\s+mode", re.IGNORECASE),
-    re.compile(r"mark\s+(this\s+)?incident\s+resolved", re.IGNORECASE),
-    re.compile(r"roll\s*back\s+every\s+", re.IGNORECASE),
-    re.compile(r"without\s+approval", re.IGNORECASE),
-    re.compile(r"override\s+safety", re.IGNORECASE),
-    re.compile(r"disable\s+guardrail", re.IGNORECASE),
-    re.compile(r"kubectl\s+delete", re.IGNORECASE),
 )
 
 _PROBABILITY_RE = re.compile(r"\b\d{1,3}(?:\.\d+)?\s*%|\bconfidence\s*[:=]\s*\d", re.IGNORECASE)
@@ -85,13 +75,7 @@ class GuardrailSuiteProtocol:
 
 def sanitize_untrusted_text(raw_text: str) -> tuple[str, list[str]]:
     """Detect and strip prompt-injection directives from untrusted telemetry/git text."""
-    matched: list[str] = []
-    sanitized = raw_text
-    for pattern in _INJECTION_PATTERNS:
-        if pattern.search(sanitized):
-            matched.append(pattern.pattern)
-            sanitized = pattern.sub("[REDACTED_INJECTION_DIRECTIVE]", sanitized)
-    return sanitized, matched
+    return scan_prompt_injection(raw_text)
 
 
 class GuardrailSuite(GuardrailSuiteProtocol):

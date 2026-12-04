@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { LEARNING_METRICS_FIXTURE } from "@/lib/mock-data";
 import { useI18n } from "@/i18n";
 import { useOps } from "@/lib/ops-context";
-import { getCalibrationRequest, listCorrectionsRequest } from "@/lib/api-client";
+import { getCalibrationRequest, listCorrectionsRequest, listPirsRequest } from "@/lib/api-client";
 import { BSTTime } from "@/components/shared/bst-time";
 import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 
@@ -12,6 +12,7 @@ export default function LearningPage() {
   const { user } = useOps();
   const [liveCal, setLiveCal] = useState<Record<string, unknown> | null>(null);
   const [liveCorrections, setLiveCorrections] = useState<typeof LEARNING_METRICS_FIXTURE.corrections | null>(null);
+  const [livePirs, setLivePirs] = useState<typeof LEARNING_METRICS_FIXTURE.pirs | null>(null);
   const m = LEARNING_METRICS_FIXTURE;
   const { t } = useI18n();
 
@@ -20,9 +21,10 @@ export default function LearningPage() {
     let active = true;
     (async () => {
       try {
-        const [cal, corr] = await Promise.all([
+        const [cal, corr, pirsRes] = await Promise.all([
           getCalibrationRequest(),
           listCorrectionsRequest(),
+          listPirsRequest().catch(() => ({ pirs: [] })),
         ]);
         if (!active) return;
         setLiveCal(cal);
@@ -36,6 +38,18 @@ export default function LearningPage() {
               original: JSON.stringify(c.original_claim || {}),
               corrected: JSON.stringify(c.corrected_claim || c.reason || {}),
               reusedIn: `reused ${String(c.reused_count ?? 0)} time(s)`,
+            }))
+          );
+        }
+        if (Array.isArray(pirsRes.pirs)) {
+          setLivePirs(
+            (pirsRes.pirs as Record<string, unknown>[]).map((p) => ({
+              id: String(p.incident_key || String(p.incident_id || "").slice(0, 8)),
+              incidentId: String(p.incident_id || ""),
+              title: `${String(p.title || "")} (${String(p.service || "")})`,
+              closedAt: String(p.generated_at_bst || ""),
+              budgetConsumedPct: Number(p.budget_consumed_pct ?? 0),
+              summary: String(p.summary || ""),
             }))
           );
         }
@@ -65,6 +79,7 @@ export default function LearningPage() {
       ? Number(liveCal.total_attributions)
       : m.totalEvaluatedIncidents;
   const correctionsList = liveCorrections ?? m.corrections;
+  const pirsList = livePirs ?? m.pirs;
 
   return (
     <div className="space-y-7">
@@ -209,7 +224,12 @@ export default function LearningPage() {
       <section className="space-y-3">
         <h2 className="section-title">{t("learning.pirsTitle")}</h2>
         <div className="space-y-3">
-          {m.pirs.map((p) => (
+          {pirsList.length === 0 ? (
+            <div className="ops-card text-[14px] text-[var(--text-muted)]">
+              No Post-Incident Reviews persisted in PostgreSQL yet. Close any verified incident to auto-generate a PIR.
+            </div>
+          ) : (
+            pirsList.map((p) => (
             <div
               key={p.id}
               className="ops-card flex flex-wrap items-start justify-between gap-4"
@@ -232,7 +252,8 @@ export default function LearningPage() {
                 <BSTTime iso={p.closedAt} />
               </div>
             </div>
-          ))}
+          ))
+          )}
         </div>
       </section>
     </div>

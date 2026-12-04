@@ -9,6 +9,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from backend.adapters.changes.fixture import FixtureChangeEventAdapter
+from backend.adapters.telemetry.fixture import FixtureTelemetryAdapter
 from backend.domain.models import (
     ChangeEventRecord,
     LogLine,
@@ -158,50 +160,129 @@ def parse_telemetry_bundle(raw: dict[str, Any]) -> dict[str, Any]:
                 raw_payload=dict(ch),
             )
         )
-    for idx, ch in enumerate(raw.get("change_events", []), start=1):
-        path = str(ch.get("path", ""))
-        obj_name = path.split("/")[-1].replace(".yaml", "") if path else str(ch.get("flag", ch.get("app", "unknown")))
-        obj_kind = "DestinationRule" if "destinationrule" in path.lower() else (
-            "FeatureFlag" if ch.get("source") == "feature_flag" else (
-                "ConfigMap" if ch.get("source") == "k8s_audit" else "Application"
-            )
-        )
-        changes.append(
-            ChangeEventRecord(
-                id=str(ch.get("id", f"CHG-{idx:03d}")),
-                source=str(ch.get("source", "git")),
-                object_kind=str(ch.get("object_kind", obj_kind)),
-                object_name=str(ch.get("object_name", obj_name)),
-                field=str(ch.get("field", ch.get("flag", ch.get("event", "")))),
-                previous_value=str(ch["previous"]) if ch.get("previous") is not None else None,
-                current_value=str(ch["current"]) if ch.get("current") is not None else None,
-                commit_sha=ch.get("sha") or ch.get("revision"),
-                author=str(ch.get("author", ch.get("actor", ch.get("initiated_by", "unknown")))),
-                merged_by=ch.get("merged_by"),
-                service_account=ch.get("service_account"),
-                committed_at=ensure_utc(ch["at"]),
-                message=str(ch.get("message", "")),
-                is_emergency=bool(ch.get("is_emergency", False)),
-                change_record_id=ch.get("change_record"),
-                signed=ch.get("signed"),
-                raw_payload=dict(ch),
-            )
-        )
+    if raw.get("change_events"):
+        chg_adapter = FixtureChangeEventAdapter(fixture_data={"change_events": raw.get("change_events", []), "context": raw.get("context") or {}})
+        parsed_events, _ = chg_adapter.list_changes()
+        changes.extend(parsed_events)
 
+    # Reuse FixtureTelemetryAdapter for OTLP logs/traces/counters when Part II schema is present
+    if raw.get("otlp") or raw.get("counters") or (not metrics and not logs and not spans):
+        tel_adapter = FixtureTelemetryAdapter(fixture_data=raw)
+        if not metrics:
+            metrics = list(tel_adapter._metrics)
+        if not logs:
+            logs = list(tel_adapter._logs)
+        if not spans:
+            spans = list(tel_adapter._spans)
+
+    counters = list(raw.get("counters") or [])
+    observation_window_minutes: float | None = None
+    if not observations and counters:
+        observations = _derive_recent_observations_from_counters(counters, start_dt=start_dt, end_dt=end_dt)
+        observation_window_minutes = 5.0
+
+    ctx_dict = dict(raw.get("context") or {})
+    svc_name = str(raw.get("service") or ctx_dict.get("primary_service") or "payments-api")
     return {
         "title": str(raw.get("title", "Service Mesh Incident")),
+        "service": svc_name,
         "scenario": raw.get("scenario"),
         "reading": raw.get("reading", "part1"),
         "start_dt": start_dt,
         "end_dt": end_dt,
-        "context": dict(raw.get("context") or {}),
+        "observation_window_minutes": observation_window_minutes,
+        "context": ctx_dict,
         "observations": observations,
         "metrics": metrics,
         "logs": logs,
         "spans": spans,
         "changes": changes,
-        "counters": list(raw.get("counters") or []),
+        "counters": counters,
     }
+
+
+def _counter_window_delta(values: list[float | int | None], tail_points: int = 6) -> int:
+    """Compute non-negative cumulative counter increase across the final `tail_points` samples."""
+    window = [float(v) for v in values[-tail_points:] if v is not None]
+    if len(window) < 2:
+        return 0
+    total = 0.0
+    for prev, curr in zip(window, window[1:]):
+        total += curr if curr < prev else (curr - prev)
+    return max(0, int(round(total)))
+
+
+def _derive_recent_observations_from_counters(
+    counters: list[dict[str, Any]],
+    *,
+    start_dt: datetime,
+    end_dt: datetime,
+) -> list[RequestObservation]:
+    """Derive recent 5-minute RequestObservations from 72h istio_requests_total counters."""
+    del start_dt
+    obs_start = end_dt - timedelta(minutes=5)
+    success_count = 0
+    error_buckets: dict[tuple[str, str], int] = {}
+    seen_dest_503: dict[str, int] = {}
+
+    for c in counters:
+        if c.get("name") != "istio_requests_total":
+            continue
+        labels = c.get("labels") or {}
+        if "pod" in labels or "route" in labels:
+            continue
+        delta = _counter_window_delta(c.get("values") or [], tail_points=6)
+        if delta <= 0:
+            continue
+        code = str(labels.get("response_code", "200"))
+        flags = str(labels.get("response_flags", "-"))
+        reporter = str(labels.get("reporter", "source"))
+        dst = str(labels.get("destination_service", "payments-api"))
+
+        if code.startswith("2") and dst == "payments-api":
+            success_count += delta
+        elif code.startswith("5"):
+            if code == "503" and reporter == "destination":
+                seen_dest_503[dst] = seen_dest_503.get(dst, 0) + delta
+                continue
+            key = (code, flags)
+            error_buckets[key] = error_buckets.get(key, 0) + delta
+
+    if not error_buckets and seen_dest_503:
+        for _dst, cnt in seen_dest_503.items():
+            error_buckets[("503", "-")] = error_buckets.get(("503", "-"), 0) + cnt
+
+    observations: list[RequestObservation] = []
+    idx = 0
+    for (code, flags), cnt in error_buckets.items():
+        for _ in range(cnt):
+            idx += 1
+            observations.append(
+                RequestObservation(
+                    id=f"CNT-ERR-{idx:05d}",
+                    timestamp=obs_start + timedelta(seconds=(idx % 300)),
+                    route="/v1/payments/charge",
+                    service="payments-api",
+                    outcome=code,
+                    response_code=int(code) if code.isdigit() else 500,
+                    response_flags=None if flags == "-" else flags,
+                    latency_ms=42.0,
+                )
+            )
+    for _ in range(success_count):
+        idx += 1
+        observations.append(
+            RequestObservation(
+                id=f"CNT-OK-{idx:05d}",
+                timestamp=obs_start + timedelta(seconds=(idx % 300)),
+                route="/v1/payments/charge",
+                service="payments-api",
+                outcome="success",
+                response_code=200,
+                latency_ms=35.0,
+            )
+        )
+    return observations
 
 
 def load_fixture_bundle(fixtures_dir: str | Path, scenario_id: str, variant: str | None = None, corrected: bool = True) -> dict[str, Any]:

@@ -144,23 +144,58 @@ export default function PlatformHealthPage() {
         <section className="space-y-3">
           <h2 className="section-title">{t("health.breakersTitle")}</h2>
           <div className="ops-glass rounded-[16px] divide-y divide-[var(--border)] overflow-hidden">
-            {PLATFORM_HEALTH_FIXTURE.breakers.map((b) => (
-              <div
-                key={b.adapter}
-                className="px-5 py-3.5 flex items-center justify-between gap-3"
-              >
-                <span className="font-mono text-[14.5px] text-[var(--text)]">
-                  {b.adapter}
-                </span>
-                <div className="flex items-center gap-3 shrink-0">
-                  <span className="text-[13px] text-[var(--text-muted)] tabular-nums">
-                    failures: {b.failures}
-                  </span>
-                  <StatusBadge status={b.state} />
+            {(() => {
+              const rawBreakers = Array.isArray(liveHealth?.circuit_breakers)
+                ? (liveHealth.circuit_breakers as Record<string, unknown>[])
+                : [];
+              const breakers =
+                rawBreakers.length > 0
+                  ? rawBreakers.map((b) => ({
+                      adapter: String(b.name || "adapter"),
+                      failures: Number(b.failure_count ?? 0),
+                      threshold: Number(b.failure_threshold ?? 3),
+                      lastError: b.last_error ? String(b.last_error) : null,
+                      state: String(b.state || "closed"),
+                    }))
+                  : PLATFORM_HEALTH_FIXTURE.breakers.map((b) => ({
+                      adapter: b.adapter,
+                      failures: b.failures,
+                      threshold: 3,
+                      lastError: null,
+                      state: b.state,
+                    }));
+              return breakers.map((b) => (
+                <div
+                  key={b.adapter}
+                  className="px-5 py-3.5 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <span className="font-mono text-[14.5px] text-[var(--text)]">
+                      {b.adapter}
+                    </span>
+                    {b.lastError && (
+                      <div className="text-[12px] font-mono text-[var(--danger)] truncate max-w-[320px]">
+                        {b.lastError}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="text-[13px] text-[var(--text-muted)] tabular-nums">
+                      failures: {b.failures}/{b.threshold}
+                    </span>
+                    <StatusBadge status={b.state} />
+                  </div>
                 </div>
-              </div>
-            ))}
+              ));
+            })()}
           </div>
+          {Boolean(liveHealth?.degraded_mode) &&
+            Array.isArray(liveHealth?.degraded_reasons) &&
+            (liveHealth.degraded_reasons as string[]).length > 0 && (
+              <div className="rounded-[12px] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-2.5 text-[12.5px] text-[var(--warn)]">
+                {(liveHealth.degraded_reasons as string[]).join(" · ")}
+              </div>
+            )}
         </section>
 
         <section className="space-y-3">

@@ -8,6 +8,7 @@ import { useI18n } from "@/i18n";
 import {
   ApiError,
   getTrajectoryRequest,
+  ingestTelemetryRequest,
   mapBackendIncidentToUi,
   mapTrajectorySteps,
   recomputeSloRequest,
@@ -188,15 +189,22 @@ export default function ScenarioRunnerPage() {
 
     setRunningCode(code);
     try {
-      const createdRaw = await runScenarioRequest(code, { corrected: true });
+      const telMode = telemetryAdapter === "live_otel" ? "live" : "fixture";
+      const createdRaw = await runScenarioRequest(code, {
+        corrected: true,
+        telemetry_mode: telMode,
+      });
       const incId = String(createdRaw.id);
       let agentStatus = "skipped";
       let trajSteps: ReturnType<typeof mapTrajectorySteps> = [];
+      let agDegraded = false;
       try {
         const ag = await runAgentRequest(incId, {
           reasoning_mode: reasoningAdapter,
+          telemetry_mode: telMode,
           fault_id: reasoningAdapter === "fault" ? "LLM-F1" : null,
         });
+        agDegraded = Boolean(ag.degraded_mode);
         agentStatus = `${String(ag.status || "DONE")} (${String(ag.adapter_name || reasoningAdapter)})`;
         const tr = await getTrajectoryRequest(incId);
         const rawSteps = Array.isArray(tr.steps)
@@ -209,11 +217,17 @@ export default function ScenarioRunnerPage() {
         }
       }
       const mapped = mapBackendIncidentToUi(createdRaw, trajSteps);
+      if (mapped.degradedMode || agDegraded) {
+        setDegradedReason(
+          (mapped.degradedReasons || []).join(" · ") ||
+            "Degraded Mode active — fallback preserved observations without double-counting."
+        );
+      }
       upsertIncident(mapped);
       setCreatedIncidentId(incId);
       setDataMode("live");
       setRunLog(
-        `PostgreSQL Incident ${incId.slice(0, 8)} created for Scenario ${code} (${sc?.title}) · agent=${agentStatus}`
+        `PostgreSQL Incident ${incId.slice(0, 8)} created for Scenario ${code} (${sc?.title}) · mode=${telMode} · agent=${agentStatus}`
       );
     } catch (err) {
       if (err instanceof ApiError) {
@@ -374,14 +388,71 @@ export default function ScenarioRunnerPage() {
               Mark as recent human emergency change (&lt;30m safety guard test)
             </label>
 
-            <button
-              type="submit"
-              disabled={runningCode === "CUSTOM"}
-              className="ops-btn ops-btn-primary h-9 px-5 text-[13.5px]"
-            >
-              <Play className="h-3.5 w-3.5" />
-              {runningCode === "CUSTOM" ? "Creating & Analyzing..." : "Create & Run Gemini AI"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={runningCode === "LIVE_OTEL"}
+                onClick={async () => {
+                  setRunError(null);
+                  setCreatedIncidentId(null);
+                  if (!user) {
+                    setRunError("Please sign in first to query live Prometheus/Loki/Tempo ingestion.");
+                    return;
+                  }
+                  setRunningCode("LIVE_OTEL");
+                  try {
+                    const res = await ingestTelemetryRequest({
+                      mode: telemetryAdapter === "live_otel" ? "live" : "auto",
+                      service: customService,
+                      title: `Live OTel Ingestion — ${customService}`,
+                      window_minutes: 5,
+                      scenario_id: "A",
+                      fallback_to_fixture: true,
+                    });
+                    const incRaw = (res.incident as Record<string, unknown>) || res;
+                    const incId = String(incRaw.id);
+                    const mapped = mapBackendIncidentToUi(incRaw, []);
+                    if (res.degraded_mode) {
+                      const reasons = Array.isArray(res.degraded_reasons)
+                        ? (res.degraded_reasons as string[])
+                        : [];
+                      setDegradedReason(
+                        reasons.join(" · ") ||
+                          "Live OTel stack unreachable — Circuit Breaker tripped, fallback engaged."
+                      );
+                    }
+                    upsertIncident(mapped);
+                    setCreatedIncidentId(incId);
+                    setDataMode("live");
+                    setRunLog(
+                      `Ingest (${String(res.mode || "live")} · degraded=${String(
+                        Boolean(res.degraded_mode)
+                      )}) -> Incident ${incId.slice(0, 8)}`
+                    );
+                  } catch (err) {
+                    if (err instanceof ApiError) {
+                      setRunError(`${err.code}: ${err.message}`);
+                    } else {
+                      setRunError("Live OTel ingest request failed.");
+                    }
+                  } finally {
+                    setRunningCode(null);
+                  }
+                }}
+                className="ops-btn h-9 px-4 text-[13px]"
+              >
+                {runningCode === "LIVE_OTEL" ? "Querying OTel..." : "Query Live OTel / Circuit Breaker"}
+              </button>
+
+              <button
+                type="submit"
+                disabled={runningCode === "CUSTOM"}
+                className="ops-btn ops-btn-primary h-9 px-5 text-[13.5px]"
+              >
+                <Play className="h-3.5 w-3.5" />
+                {runningCode === "CUSTOM" ? "Creating & Analyzing..." : "Create & Run Gemini AI"}
+              </button>
+            </div>
           </div>
         </form>
       </section>

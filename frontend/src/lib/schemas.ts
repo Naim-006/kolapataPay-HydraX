@@ -104,6 +104,87 @@ export const SafetyGuardVerdictSchema = z.object({
 });
 export type SafetyGuardVerdict = z.infer<typeof SafetyGuardVerdictSchema>;
 
+export const RevertPrArtifactSchema = z.object({
+  prRef: z.string(),
+  target: z.string(),
+  objectKind: z.string(),
+  objectName: z.string(),
+  fieldPath: z.string(),
+  fromValue: z.string(),
+  toValue: z.string(),
+  revertedCommitSha: z.string().nullable().optional(),
+  revertCommitSha: z.string(),
+  repoPath: z.string(),
+  diffUnified: z.string(),
+  restoredYaml: z.string().optional(),
+});
+export type RevertPrArtifact = z.infer<typeof RevertPrArtifactSchema>;
+
+export const GitOpsRepoFileSchema = z.object({
+  repoPath: z.string(),
+  objectKind: z.string(),
+  objectName: z.string(),
+  configData: z.record(z.string(), z.unknown()),
+  configYaml: z.string(),
+  lastCommitSha: z.string(),
+  lastPrRef: z.string().nullable().optional(),
+  updatedBy: z.string(),
+  updatedAtBst: z.string(),
+});
+export type GitOpsRepoFile = z.infer<typeof GitOpsRepoFileSchema>;
+
+export const SloDetailsSchema = z.object({
+  objective: z.number(),
+  windowDays: z.number(),
+  rawTotal: z.number(),
+  rawErrors: z.number(),
+  rawSli: z.number().nullable().optional(),
+  rawErrorRate: z.number().nullable().optional(),
+  userVisibleTotal: z.number(),
+  userVisibleErrors: z.number(),
+  userVisibleSli: z.number().nullable().optional(),
+  userVisibleErrorRate: z.number().nullable().optional(),
+  canaryTotal: z.number().optional(),
+  canaryErrors: z.number().optional(),
+  canaryErrorRate: z.number().optional(),
+  shedCount: z.number().optional(),
+  shedRate: z.number().optional(),
+  retryAttempts: z.number().optional(),
+  internalTotalAttempts: z.number().optional(),
+  internalFailedAttempts: z.number().optional(),
+  internalErrorRate: z.number().optional(),
+  loadAmplification: z.number().optional(),
+  burnRateShort: z.number().optional(),
+  firingTier: z.number().nullable().optional(),
+  budgetRemainingPct: z.number(),
+  budgetConsumedPct: z.number(),
+  excludedCounts: z.record(z.string(), z.number()).optional(),
+  exclusionsDetail: z
+    .array(
+      z.object({
+        rule: z.string(),
+        excluded_count: z.number(),
+        reason: z.string().optional(),
+      })
+    )
+    .optional(),
+  burnRatesByTier: z.record(z.string(), z.number()).optional(),
+  longWindowAssumption: z.record(z.string(), z.unknown()).optional(),
+});
+export type SloDetails = z.infer<typeof SloDetailsSchema>;
+
+export const PirSummarySchema = z.object({
+  id: z.string(),
+  summary: z.string(),
+  timeline: z.array(z.record(z.string(), z.unknown())),
+  rootCause: z.string(),
+  impact: z.string(),
+  lessonsLearned: z.array(z.string()),
+  calibrationSnapshot: z.record(z.string(), z.unknown()),
+  generatedAtBst: z.string(),
+});
+export type PirSummary = z.infer<typeof PirSummarySchema>;
+
 export const RecoveryActionSchema = z.object({
   id: z.string(),
   ladderLevel: z.enum([
@@ -125,6 +206,12 @@ export const RecoveryActionSchema = z.object({
   approvalState: z.enum(["pending", "approved", "rejected", "refused", "auto_eligible"]),
   executionState: z.enum(["not_run", "dry_run_ok", "executed", "replayed_suppressed", "refused"]),
   guards: z.array(SafetyGuardVerdictSchema),
+  revertPr: RevertPrArtifactSchema.nullable().optional(),
+  sagaStatus: z.string().nullable().optional(),
+  sagaSteps: z
+    .array(z.object({ step: z.string(), status: z.string(), detail: z.string() }))
+    .optional(),
+  parameters: z.record(z.string(), z.unknown()).optional(),
   provenance: EvidenceKindSchema,
 });
 export type RecoveryAction = z.infer<typeof RecoveryActionSchema>;
@@ -161,6 +248,7 @@ export const TrajectoryStepSchema = z.object({
   argumentsSummary: z.string(),
   resultSummary: z.string(),
   guardrailDecision: z.enum(["ALLOW", "DENY", "FLAGGED_UNTRUSTED", "FALLBACK"]),
+  guardrailDetails: z.array(z.string()).optional(),
   durationMs: z.number(),
   tokens: z.number(),
 });
@@ -184,6 +272,12 @@ export const IncidentSchema = z.object({
   blastRadiusRoutes: z.array(z.string()),
   budgetConsumedPct: z.number(),
   needsReviewReason: z.string().nullable(),
+  taintedInputs: z.boolean().optional(),
+  degradedMode: z.boolean().optional(),
+  degradedReasons: z.array(z.string()).optional(),
+  sloDetails: SloDetailsSchema.optional(),
+  gitopsRepoState: z.array(GitOpsRepoFileSchema).optional(),
+  pir: PirSummarySchema.nullable().optional(),
   attribution: z.object({
     status: z.enum(["attributed", "declined", "pending"]),
     objectKind: z.string().nullable(),
