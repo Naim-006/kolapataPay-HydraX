@@ -251,6 +251,42 @@ export async function updateSloConfigRequest(payload: {
   });
 }
 
+export async function runCustomScenarioRequest(payload: {
+  title: string;
+  service: string;
+  error_rate: number;
+  total_requests?: number;
+  response_flags: string;
+  log_message: string;
+  changed_object?: string;
+  changed_field?: string;
+  previous_value?: string;
+  new_value?: string;
+  author?: string;
+  is_emergency?: boolean;
+}): Promise<Record<string, unknown>> {
+  return apiFetch("/scenarios/custom", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function createPlanRequest(
+  incidentId: string,
+  payload: {
+    ladder_step: string;
+    action_type: string;
+    target: string;
+    parameters?: Record<string, unknown>;
+    idempotency_key: string;
+  }
+): Promise<Record<string, unknown>> {
+  return apiFetch(`/incidents/${encodeURIComponent(incidentId)}/plans`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function runAgentRequest(
   incidentId: string,
   payload: {

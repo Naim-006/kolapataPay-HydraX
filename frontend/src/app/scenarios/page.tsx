@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Play } from "lucide-react";
+import { Play, Sparkles } from "lucide-react";
 import { useOps } from "@/lib/ops-context";
 import { useI18n } from "@/i18n";
 import {
@@ -12,6 +12,7 @@ import {
   mapTrajectorySteps,
   recomputeSloRequest,
   runAgentRequest,
+  runCustomScenarioRequest,
   runScenarioRequest,
 } from "@/lib/api-client";
 import { SCENARIOS_CATALOG } from "@/lib/mock-data";
@@ -42,6 +43,79 @@ export default function ScenarioRunnerPage() {
   const [createdIncidentId, setCreatedIncidentId] = useState<string | null>(null);
   const [runLog, setRunLog] = useState<string | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
+
+  const [customTitle, setCustomTitle] = useState("Custom latency spike in ledger-service");
+  const [customService, setCustomService] = useState("payments-api");
+  const [customErrorRate, setCustomErrorRate] = useState("14");
+  const [customFlags, setCustomFlags] = useState("UO");
+  const [customLog, setCustomLog] = useState(
+    "upstream_cx_overflow: connection pool exhausted calling ledger-service"
+  );
+  const [customField, setCustomField] = useState("maxConnections");
+  const [customPrev, setCustomPrev] = useState("200");
+  const [customNext, setCustomNext] = useState("20");
+  const [customEmergency, setCustomEmergency] = useState(false);
+
+  const handleRunCustom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRunError(null);
+    setCreatedIncidentId(null);
+    if (!user) {
+      setRunError("Please sign in first to create a custom incident in PostgreSQL and run Gemini AI.");
+      return;
+    }
+    setRunningCode("CUSTOM");
+    try {
+      const rate = Math.min(1, Math.max(0, Number(customErrorRate || 14) / 100));
+      const createdRaw = await runCustomScenarioRequest({
+        title: customTitle.trim(),
+        service: customService,
+        error_rate: rate,
+        response_flags: customFlags,
+        log_message: customLog.trim(),
+        changed_object: `${customService}-dest-rule`,
+        changed_field: customField.trim() || "maxConnections",
+        previous_value: customPrev.trim() || "200",
+        new_value: customNext.trim() || "20",
+        author: customEmergency ? user.display_name : "ci-gitops",
+        is_emergency: customEmergency,
+      });
+      const incId = String(createdRaw.id);
+      let agentStatus = "skipped";
+      let trajSteps: ReturnType<typeof mapTrajectorySteps> = [];
+      try {
+        const ag = await runAgentRequest(incId, {
+          reasoning_mode: reasoningAdapter,
+          service: customService,
+        });
+        agentStatus = `${String(ag.status || "DONE")} (${String(ag.adapter_name || reasoningAdapter)})`;
+        const tr = await getTrajectoryRequest(incId);
+        const rawSteps = Array.isArray(tr.steps)
+          ? (tr.steps as Record<string, unknown>[])
+          : [];
+        trajSteps = mapTrajectorySteps(rawSteps);
+      } catch (agErr) {
+        if (agErr instanceof ApiError) {
+          agentStatus = `agent error ${agErr.code}`;
+        }
+      }
+      const mapped = mapBackendIncidentToUi(createdRaw, trajSteps);
+      upsertIncident(mapped);
+      setCreatedIncidentId(incId);
+      setDataMode("live");
+      setRunLog(
+        `Custom Incident ${incId.slice(0, 8)} created in PostgreSQL · analyzed by ${agentStatus}`
+      );
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setRunError(`${err.code}: ${err.message}${err.detail ? ` — ${err.detail}` : ""}`);
+      } else {
+        setRunError("Failed to create custom incident. Check backend on http://localhost:8000.");
+      }
+    } finally {
+      setRunningCode(null);
+    }
+  };
 
   const paymentsSvc = services.find((s) => s.id === "payments-api");
   const errorAllowance = Math.max(0.0001, (100 - sloObjective) / 100);
@@ -165,6 +239,152 @@ export default function ScenarioRunnerPage() {
           </p>
         </div>
       </div>
+
+      {/* Custom Incident / Live Telemetry Builder */}
+      <section className="ops-card p-5 space-y-4 border-[var(--accent-border)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+          <div>
+            <h2 className="card-title flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-[var(--accent)]" />
+              Create Custom Incident (Live Gemini AI Diagnosis)
+            </h2>
+            <p className="text-[13px] text-[var(--text-muted)] mt-0.5">
+              Enter your own service, error rate, Envoy log, and config change — Gemini AI will diagnose this exact incident in real time.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleRunCustom} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <label className="block space-y-1 lg:col-span-2">
+            <span className="micro-label">Incident Title</span>
+            <input
+              type="text"
+              required
+              minLength={3}
+              value={customTitle}
+              onChange={(e) => setCustomTitle(e.target.value)}
+              className="w-full h-9 px-3 text-[13.5px]"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="micro-label">Target Service</span>
+            <select
+              value={customService}
+              onChange={(e) => setCustomService(e.target.value)}
+              className="w-full h-9 px-3 text-[13.5px]"
+            >
+              {[
+                "payments-api",
+                "gateway-edge",
+                "ledger-service",
+                "kyc-service",
+                "fx-rates-service",
+                "settlement-service",
+                "notification-service",
+                "fx-rates-cache",
+              ].map((svc) => (
+                <option key={svc} value={svc}>
+                  {svc}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block space-y-1">
+              <span className="micro-label">Error %</span>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                step="0.1"
+                value={customErrorRate}
+                onChange={(e) => setCustomErrorRate(e.target.value)}
+                className="w-full h-9 px-2.5 text-[13.5px] font-mono"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="micro-label">Envoy Flag</span>
+              <select
+                value={customFlags}
+                onChange={(e) => setCustomFlags(e.target.value)}
+                className="w-full h-9 px-2 text-[13px] font-mono"
+              >
+                <option value="UO">UO (Overflow)</option>
+                <option value="UT">UT (Timeout)</option>
+                <option value="UH">UH (Ejected)</option>
+                <option value="UC">UC (Conn Reset)</option>
+                <option value="RL">RL (429 Limit)</option>
+                <option value="NONE">NONE</option>
+              </select>
+            </label>
+          </div>
+
+          <label className="block space-y-1 lg:col-span-2">
+            <span className="micro-label">Service / Envoy Log Message</span>
+            <input
+              type="text"
+              required
+              minLength={3}
+              value={customLog}
+              onChange={(e) => setCustomLog(e.target.value)}
+              className="w-full h-9 px-3 text-[13.5px] font-mono"
+            />
+          </label>
+
+          <div className="grid grid-cols-3 gap-2 lg:col-span-2">
+            <label className="block space-y-1">
+              <span className="micro-label">Changed Field</span>
+              <input
+                type="text"
+                value={customField}
+                onChange={(e) => setCustomField(e.target.value)}
+                className="w-full h-9 px-2.5 text-[13px] font-mono"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="micro-label">Old Value</span>
+              <input
+                type="text"
+                value={customPrev}
+                onChange={(e) => setCustomPrev(e.target.value)}
+                className="w-full h-9 px-2.5 text-[13px] font-mono"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="micro-label">New Value</span>
+              <input
+                type="text"
+                value={customNext}
+                onChange={(e) => setCustomNext(e.target.value)}
+                className="w-full h-9 px-2.5 text-[13px] font-mono"
+              />
+            </label>
+          </div>
+
+          <div className="lg:col-span-4 flex flex-wrap items-center justify-between gap-3 pt-1">
+            <label className="inline-flex items-center gap-2 text-[13px] text-[var(--text-muted)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={customEmergency}
+                onChange={(e) => setCustomEmergency(e.target.checked)}
+                className="h-4 w-4 accent-[var(--accent)]"
+              />
+              Mark as recent human emergency change (&lt;30m safety guard test)
+            </label>
+
+            <button
+              type="submit"
+              disabled={runningCode === "CUSTOM"}
+              className="ops-btn ops-btn-primary h-9 px-5 text-[13.5px]"
+            >
+              <Play className="h-3.5 w-3.5" />
+              {runningCode === "CUSTOM" ? "Creating & Analyzing..." : "Create & Run Gemini AI"}
+            </button>
+          </div>
+        </form>
+      </section>
 
       {/* Quick Start Recommended Scenarios */}
       <section className="space-y-3">
