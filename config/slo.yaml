@@ -1,0 +1,125 @@
+# CHA-BAGAN OPS AI — SLO & Safety Configuration (R1, R8)
+# Values live in configuration so target/window changes recompute without code edits or re-ingestion.
+
+services:
+  gateway-edge:
+    edge_path: true
+    owner: TEAM-PLATFORM
+    measured_at: gateway-edge
+    objective: 0.999
+    window_days: 30
+    budgeting_method: occurrences
+  payments-api:
+    edge_path: true
+    owner: TEAM-PAYMENTS
+    measured_at: gateway-edge
+    objective: 0.999
+    window_days: 30
+    budgeting_method: occurrences
+    latency_threshold_ms: 300
+    latency_sli_target: 0.99
+  ledger-service:
+    edge_path: true
+    owner: TEAM-LEDGER
+    measured_at: payments-api
+    objective: 0.999
+    window_days: 30
+    budgeting_method: occurrences
+  kyc-service:
+    edge_path: true
+    owner: TEAM-RISK
+    measured_at: payments-api
+    objective: 0.999
+    window_days: 30
+    budgeting_method: occurrences
+  fx-rates-service:
+    edge_path: true
+    owner: TEAM-PLATFORM
+    measured_at: payments-api
+    objective: 0.999
+    window_days: 30
+    budgeting_method: occurrences
+  fx-rates-cache:
+    edge_path: false
+    owner: TEAM-PLATFORM
+    measured_at: internal
+    objective: 0.99
+    window_days: 30
+    budgeting_method: occurrences
+  settlement-service:
+    edge_path: false
+    owner: TEAM-SETTLEMENT
+    measured_at: internal
+    objective: 0.99
+    window_days: 30
+    budgeting_method: occurrences
+  notification-service:
+    edge_path: false
+    owner: TEAM-PLATFORM
+    measured_at: internal
+    objective: 0.99
+    window_days: 30
+    budgeting_method: occurrences
+
+exclusions:
+  - id: canary-route
+    enabled: true
+    description: "Exclude canary rollout traffic from user-visible SLO burn"
+    match:
+      is_canary: true
+  - id: mesh-local-rate-limit
+    enabled: true
+    description: "Exclude Envoy local rate-limiter 429/RL rejections"
+    match:
+      mesh_rejected: true
+  - id: retried-attempt
+    enabled: true
+    description: "Exclude internal retry attempts (attempt_number > 1); charge user-visible outcome"
+    match:
+      attempt_number_gt: 1
+
+burn_rate_ladder:
+  - tier: 1
+    long: 1h
+    short: 5m
+    long_minutes: 60
+    short_minutes: 5
+    factor: 14.4
+    action: page
+  - tier: 2
+    long: 6h
+    short: 30m
+    long_minutes: 360
+    short_minutes: 30
+    factor: 6.0
+    action: page
+  - tier: 3
+    long: 1d
+    short: 2h
+    long_minutes: 1440
+    short_minutes: 120
+    factor: 3.0
+    action: page
+  - tier: 4
+    long: 3d
+    short: 6h
+    long_minutes: 4320
+    short_minutes: 360
+    factor: 1.0
+    action: page
+
+long_window_extrapolation:
+  prior_baseline_error_rate: 0.0
+  label: "Assumes clean prior 55m (0.00% error) when evaluating 5m compact fixtures"
+
+safety:
+  human_change_hold_minutes: 30
+  emergency_pattern: "^EMERGENCY-"
+  self_heal_controllers:
+    - name: argocd
+      path: infra/mesh
+      self_heal: true
+
+timezone:
+  store: UTC
+  display: "+06:00"
