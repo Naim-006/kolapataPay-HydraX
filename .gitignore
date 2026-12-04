@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Node / Next.js
+node_modules/
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+diagrams/node_modules/
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Official reference clone & generated verbose fixtures
+_reference/
+fixtures/verbose/
+*.om
+tsdb-*/
+data/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log
