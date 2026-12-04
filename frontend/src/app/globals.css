@@ -832,43 +832,93 @@ html[data-theme="light"] body {
   background-color: var(--progress-track);
 }
 
-/* Sidebar nav links & count pill */
-[data-theme="light"] .ops-nav-link {
-  padding-left: 8px;
-  padding-right: 8px;
-  font-size: 13.5px;
+/* Sidebar navigation list (no card container, subtle inset dividers) */
+.ops-nav-card {
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }
 
-[data-theme="light"] .ops-nav-link > span:first-child {
-  gap: 7px;
+.ops-nav-row {
+  color: var(--text);
+  border-radius: 12px;
 }
 
-[data-theme="light"] .ops-nav-link[data-active="true"] {
-  background-color: var(--nav-active-bg);
-  color: var(--nav-active-text);
-  border-color: transparent;
+.ops-nav-row:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 1px;
+  background-color: var(--border);
+  pointer-events: none;
+}
+
+.ops-nav-row[data-active="true"]::after,
+.ops-nav-row:has(+ [data-active="true"])::after {
+  opacity: 0;
+}
+
+.ops-nav-row:not([data-active="true"]):hover {
+  background-color: var(--accent-bg);
+}
+
+.ops-nav-row[data-active="true"] {
+  color: var(--accent);
+}
+
+.ops-nav-row[data-active="true"] span:not(.ops-nav-count) {
   font-weight: 600;
 }
 
-[data-theme="light"] .ops-nav-link[data-active="true"] svg:not(.ops-nav-active-leaf) {
-  color: var(--nav-active-text);
-}
-
-[data-theme="light"] .ops-nav-link[data-active="true"] .ops-nav-count,
-[data-theme="light"] .ops-nav-count {
-  background-color: var(--card-strong);
-  color: var(--nav-active-text);
-  border-color: var(--border);
-}
-
-[data-theme="light"] .ops-nav-link[data-active="true"]:focus-visible {
+.ops-nav-row:focus {
   outline: none;
-  box-shadow: 0 0 0 2px rgba(63, 107, 58, 0.35);
 }
 
-[data-theme="light"] .ops-nav-link:not([data-active="true"]):hover {
-  background-color: rgba(255, 255, 255, 0.45);
-  color: var(--text);
+.ops-nav-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-height: 699px) {
+  .ops-sidebar-sprig {
+    display: none;
+  }
+}
+
+.ops-nav-pill {
+  background-color: var(--accent-bg);
+}
+
+.ops-nav-count {
+  background-color: var(--accent-bg);
+  color: var(--accent);
+}
+
+[data-theme="light"] .ops-nav-card {
+  background: transparent;
+}
+
+[data-theme="light"] .ops-nav-row:not(:last-child)::after {
+  background-color: rgba(60, 85, 58, 0.22);
+}
+
+[data-theme="light"] .ops-nav-row:not([data-active="true"]):hover {
+  background-color: rgba(175, 196, 143, 0.40);
+}
+
+[data-theme="light"] .ops-nav-row[data-active="true"] {
+  color: var(--nav-active-text);
+}
+
+[data-theme="light"] .ops-nav-pill {
+  background-color: var(--nav-active-bg);
+}
+
+[data-theme="light"] .ops-nav-count {
+  background-color: var(--nav-active-bg);
+  color: var(--nav-active-text);
 }
 
 /* Top bar & page controls */

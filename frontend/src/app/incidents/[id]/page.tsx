@@ -458,6 +458,34 @@ export default function IncidentWorkspacePage() {
 
   return (
     <div className="space-y-6">
+      {/* Open Incidents Switcher (moved from sidebar) */}
+      <div className="ops-glass rounded-[14px] px-4 py-2.5 flex flex-wrap items-center gap-3">
+        <span className="micro-label shrink-0">{t("nav.section.openIncidents")}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          {incidents.map((inc) => {
+            const active = inc.id === incident.id;
+            return (
+              <Link
+                key={inc.id}
+                href={`/incidents/${inc.id}`}
+                className={cn(
+                  "inline-flex items-center gap-2 rounded-[10px] px-3 py-1.5 border text-[13px] transition-colors",
+                  active
+                    ? "bg-[var(--accent-bg)] text-[var(--text)] border-[var(--accent-border)] font-semibold"
+                    : "bg-[var(--glass-strong)] text-[var(--text-muted)] border-[var(--border)] hover:text-[var(--text)]"
+                )}
+              >
+                <span className="font-mono font-medium text-[var(--text)]">{inc.id}</span>
+                <StatusBadge status={inc.severity} />
+                <span className="hidden sm:inline text-[12px] text-[var(--text-muted)]">
+                  {inc.service} · {inc.status}
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Breadcrumb & Header */}
       <div className="border-b border-[var(--border)] pb-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">

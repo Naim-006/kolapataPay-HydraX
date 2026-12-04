@@ -20,8 +20,6 @@ import { useI18n } from "@/i18n";
 import type { I18nKey } from "@/i18n/en";
 import { RoleSchema, type Role } from "@/lib/schemas";
 import { cn } from "@/lib/utils";
-import { ProvenanceBadge } from "@/components/shared/provenance-badge";
-import { StatusBadge } from "@/components/shared/status-badge";
 import { TeaBackdrop, SoftSidebarSprig } from "@/components/shell/tea-backdrop";
 
 const NAV_ITEMS: {
@@ -84,7 +82,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     killSwitchActive,
     toggleKillSwitch,
     degradedReason,
-    dataMode,
     incidents,
     signOut,
   } = useOps();
@@ -98,142 +95,87 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen flex relative">
       <TeaBackdrop />
 
-      {/* Floating Glass Sidebar (248px, 16px margin, 20px radius) */}
-      <aside className="ops-sidebar relative z-10 sticky top-4 ml-4 my-4 h-[calc(100vh-32px)] w-[248px] shrink-0 rounded-[20px] ops-glass ops-glass-textured flex flex-col">
-        {/* Light theme only: static faint tea sprig in lower-left above Timezone footer */}
-        <div
-          aria-hidden="true"
-          className="tea-light-only pointer-events-none select-none absolute inset-0 overflow-hidden rounded-[inherit] z-0"
-        >
-          <SoftSidebarSprig
-            className="absolute bottom-[120px] -left-2 w-[150px] h-[160px] text-[#5F8F58] opacity-[0.20]"
-          />
-        </div>
+      {/* Floating Glass Sidebar (272px, 16px margin, 24px radius) */}
+      <aside className="ops-sidebar relative z-10 sticky top-4 ml-4 my-4 h-[calc(100vh-32px)] w-[272px] shrink-0 rounded-[24px] ops-glass ops-glass-textured flex flex-col">
         <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden rounded-[inherit] flex flex-col justify-between">
           <div>
-          {/* Brand Header */}
-          <div className="px-4 py-4 flex items-center gap-2.5 border-b border-[var(--border)]">
-            <div className="h-9 w-9 rounded-[10px] bg-[var(--accent-bg)] border border-[var(--accent-border)] flex items-center justify-center shrink-0">
-              <TeaLeafMark className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-[13.5px] font-semibold tracking-[0.02em] text-[var(--text)] leading-tight whitespace-nowrap">
-                CHA-BAGAN OPS AI
+            {/* Brand Header */}
+            <div className="px-[18px] py-[20px] flex items-center gap-3 bg-[var(--glass-strong)] border-b border-[var(--border)]">
+              <div className="h-10 w-10 rounded-[12px] bg-[var(--accent)] flex items-center justify-center shrink-0">
+                <TeaLeafMark className="h-5 w-5 text-white" />
               </div>
-              <div
-                title="kolapata-pay · mesh"
-                className="font-mono text-[12px] text-[var(--text-muted)] leading-tight whitespace-nowrap truncate mt-0.5"
-              >
-                kolapata-pay · mesh
-              </div>
-            </div>
-          </div>
-
-          {/* Primary Nav */}
-          <nav className="p-3 space-y-1" aria-label="Primary navigation">
-            <div className="px-2.5 pt-1 pb-1.5 micro-label">
-              {t("nav.section.console")}
-            </div>
-            {NAV_ITEMS.map((item) => {
-              const targetHref =
-                item.matchPrefix === "/incidents" && incidents[0]?.id
-                  ? `/incidents/${incidents[0].id}`
-                  : item.href;
-              const isActive = item.matchPrefix
-                ? pathname.startsWith(item.matchPrefix)
-                : pathname === item.href;
-              const Icon = item.icon;
-              const label = t(item.labelKey);
-              return (
-                <Link
-                  key={item.href}
-                  href={targetHref}
-                  title={label}
-                  data-active={isActive ? "true" : undefined}
-                  className={cn(
-                    "ops-nav-link h-11 flex items-center justify-between rounded-[12px] px-3 text-[14.5px] border transition-colors",
-                    isActive
-                      ? "bg-[var(--accent-bg)] text-[var(--accent)] border-[var(--accent-border)] font-medium"
-                      : "border-transparent text-[var(--text-muted)] hover:bg-[var(--glass-strong)] hover:text-[var(--text)]"
-                  )}
+              <div className="min-w-0">
+                <div className="text-[16px] font-bold tracking-[0.01em] text-[var(--text)] leading-tight whitespace-nowrap">
+                  CHA-BAGAN OPS AI
+                </div>
+                <div
+                  title="kolapata-pay · mesh"
+                  className="font-mono text-[13px] text-[var(--text-muted)] leading-tight whitespace-nowrap truncate mt-0.5"
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Icon className="h-[18px] w-[18px] shrink-0" />
-                    <span className="truncate">{label}</span>
-                  </span>
-                  <span className="flex items-center gap-1.5 shrink-0">
-                    {item.matchPrefix === "/incidents" && openIncidents.length > 0 && (
-                      <span className="ops-chip ops-chip-neutral ops-nav-count tabular-nums px-2">
-                        {openIncidents.length}
-                      </span>
-                    )}
-                    {isActive && (
-                      <TeaLeafMark className="tea-light-only ops-nav-active-leaf h-4 w-4 shrink-0 text-[#3F6B3A]" />
-                    )}
-                  </span>
-                </Link>
-              );
-            })}
-          </nav>
-
-          {/* Active Incidents Quick List */}
-          <div className="px-3 pt-2">
-            <div className="px-2.5 pb-1.5 micro-label">
-              {t("nav.section.openIncidents")}
+                  kolapata-pay · mesh
+                </div>
+              </div>
             </div>
-            <div className="space-y-1.5">
-              {openIncidents.slice(0, 8).map((inc) => {
-                const active = pathname === `/incidents/${inc.id}`;
-                const subline = `${inc.service} · ${inc.status}`;
-                return (
-                  <Link
-                    key={inc.id}
-                    href={`/incidents/${inc.id}`}
-                    className={cn(
-                      "block rounded-[12px] px-3 py-2.5 border text-left transition-colors",
-                      active
-                        ? "bg-[var(--accent-bg)] text-[var(--accent)] border-[var(--accent-border)]"
-                        : "border-transparent hover:bg-[var(--glass-strong)]"
-                    )}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        title={inc.id}
-                        className={cn(
-                          "font-mono text-[13.5px] font-medium truncate",
-                          active ? "text-[var(--accent)]" : "text-[var(--text)]"
-                        )}
-                      >
-                        {inc.id.length > 14 ? `${inc.scenarioCode} · ${inc.id.slice(0, 8)}` : inc.id}
-                      </span>
-                      <StatusBadge status={inc.severity} />
-                    </div>
-                    <div
-                      title={subline}
-                      className="mt-1 truncate text-[12.5px] text-[var(--text-muted)]"
+
+            {/* Primary Nav */}
+            <nav className="p-3.5" aria-label="Primary navigation">
+              <div className="px-1.5 pb-2.5 text-[14px] font-semibold uppercase tracking-[0.08em] text-[var(--text)] opacity-75">
+                {t("nav.section.console")}
+              </div>
+              <div className="ops-nav-card">
+                {NAV_ITEMS.map((item) => {
+                  const targetHref =
+                    item.matchPrefix === "/incidents" && incidents[0]?.id
+                      ? `/incidents/${incidents[0].id}`
+                      : item.href;
+                  const isActive = item.matchPrefix
+                    ? pathname.startsWith(item.matchPrefix)
+                    : pathname === item.href;
+                  const Icon = item.icon;
+                  const label = t(item.labelKey);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={targetHref}
+                      title={label}
+                      data-active={isActive ? "true" : undefined}
+                      className="ops-nav-row relative min-h-[54px] h-auto px-4 py-2 flex items-center gap-2.5 transition-colors"
                     >
-                      {subline}
-                    </div>
-                  </Link>
-                );
-              })}
+                      {isActive && (
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className="ops-nav-pill pointer-events-none absolute inset-[6px] rounded-[12px]"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="ops-nav-indicator pointer-events-none absolute -left-3.5 top-1/2 -translate-y-1/2 w-[4px] h-[36px] rounded-r-full bg-[var(--accent)]"
+                          />
+                        </>
+                      )}
+                      <span className="relative z-10 flex items-center gap-2.5 min-w-0">
+                        <Icon className="h-5 w-5 shrink-0" />
+                        <span className="text-[15.5px] font-medium leading-snug whitespace-nowrap">{label}</span>
+                      </span>
+                      {item.matchPrefix === "/incidents" && openIncidents.length > 0 && (
+                        <span className="ops-nav-count relative z-10 ml-auto h-[26px] min-w-[26px] px-1.5 rounded-full inline-flex items-center justify-center text-[14px] font-semibold tabular-nums shrink-0">
+                          {openIncidents.length}
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            </nav>
+
+            {/* Vertically centered tea sprig in free space above footer (hidden on <700px height) */}
+            <div
+              aria-hidden="true"
+              className="tea-light-only ops-sidebar-sprig pointer-events-none select-none flex-1 min-h-[120px] flex items-center justify-start overflow-hidden"
+            >
+              <SoftSidebarSprig className="-ml-2 w-[150px] h-[160px] text-[#5F8F58] opacity-[0.20]" />
             </div>
           </div>
-        </div>
-
-        {/* Sidebar Footer (bottom padding clears floating dev overlays) */}
-        <div className="px-4 pt-3.5 pb-14 border-t border-[var(--border)] space-y-2.5 shrink-0">
-          <div className="flex items-center justify-between text-[13px] gap-2">
-            <span className="text-[var(--text-muted)]">{t("shell.timezone")}</span>
-            <span className="text-[var(--text)] tabular-nums whitespace-nowrap">
-              BST (UTC+6)
-            </span>
-          </div>
-          <div className="flex items-center justify-between text-[13px] gap-2">
-            <span className="text-[var(--text-muted)]">{t("shell.dataSource")}</span>
-            <ProvenanceBadge kind={dataMode === "fixture" ? "fixture data" : "measured"} />
-          </div>
-        </div>
         </div>
       </aside>
 
