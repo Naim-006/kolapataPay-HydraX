@@ -2,7 +2,17 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronRight, ArrowUpRight } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Bot,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  FlaskConical,
+  LogIn,
+  ShieldCheck,
+} from "lucide-react";
 import { useOps } from "@/lib/ops-context";
 import { useI18n } from "@/i18n";
 import { BURN_TIERS_FIXTURE } from "@/lib/mock-data";
@@ -20,11 +30,12 @@ import {
 } from "@/components/shared/state-views";
 
 export default function OverviewPage() {
-  const { services, incidents, dataMode, degradedReason, setDegradedReason } = useOps();
+  const { user, services, incidents, dataMode, degradedReason, setDegradedReason } = useOps();
   const { t } = useI18n();
   const [viewState, setViewState] = useState<ViewMode>("ready");
   const [expandedService, setExpandedService] = useState<string | null>("gateway-edge");
   const [pathFilter, setPathFilter] = useState<"all" | "edge" | "off_edge">("all");
+  const [showDeepSre, setShowDeepSre] = useState(false);
 
   const filteredServices = services.filter((s) => {
     if (pathFilter === "edge") return s.onEdgePath;
@@ -123,6 +134,114 @@ export default function OverviewPage() {
             />
           )}
 
+          {/* Target-Based 4-Step Guided Command Center */}
+          <section className="ops-card space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="card-title">How CHA-BAGAN OPS AI Works</h2>
+                <p className="text-[13.5px] text-[var(--text-muted)] mt-0.5">
+                  Follow these 4 steps to detect, investigate with Gemini AI, approve safely, and resolve an outage.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {!user ? (
+                  <Link href="/login" className="ops-btn ops-btn-primary">
+                    <LogIn className="h-4 w-4" />
+                    Step 1: Sign In
+                  </Link>
+                ) : (
+                  <Link href="/scenarios" className="ops-btn ops-btn-primary">
+                    <FlaskConical className="h-4 w-4" />
+                    Simulate Incident
+                  </Link>
+                )}
+                {incidents[0] && (
+                  <Link href={`/incidents/${incidents[0].id}`} className="ops-btn">
+                    Inspect Latest
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <Link
+                href="/login"
+                className={cn(
+                  "rounded-[12px] border p-3.5 transition-colors hover:bg-[var(--glass-strong)]",
+                  user
+                    ? "border-[var(--ok-border)] bg-[var(--ok-bg)]"
+                    : "border-[var(--border)] bg-[var(--glass-strong)]"
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="micro-label">Step 1</span>
+                  {user ? (
+                    <CheckCircle2 className="h-4 w-4 text-[var(--ok)]" />
+                  ) : (
+                    <LogIn className="h-4 w-4 text-[var(--accent)]" />
+                  )}
+                </div>
+                <div className="mt-1.5 text-[14.5px] font-semibold text-[var(--text)]">
+                  {user ? `Signed in (${user.uiRole})` : "Sign In / Sign Up"}
+                </div>
+                <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
+                  {user
+                    ? "Connected to live PostgreSQL & RBAC."
+                    : "Authenticate with a demo SRE or Platform role."}
+                </p>
+              </Link>
+
+              <Link
+                href="/scenarios"
+                className="rounded-[12px] border border-[var(--border)] bg-[var(--glass-strong)] p-3.5 transition-colors hover:border-[var(--accent-border)]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="micro-label">Step 2</span>
+                  <FlaskConical className="h-4 w-4 text-[var(--accent)]" />
+                </div>
+                <div className="mt-1.5 text-[14.5px] font-semibold text-[var(--text)]">
+                  Trigger Test Outage
+                </div>
+                <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
+                  Run Scenario A–R to ingest mesh metrics, logs &amp; Git diffs.
+                </p>
+              </Link>
+
+              <Link
+                href={incidents[0] ? `/incidents/${incidents[0].id}` : "/scenarios"}
+                className="rounded-[12px] border border-[var(--border)] bg-[var(--glass-strong)] p-3.5 transition-colors hover:border-[var(--accent-border)]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="micro-label">Step 3</span>
+                  <Bot className="h-4 w-4 text-[var(--accent)]" />
+                </div>
+                <div className="mt-1.5 text-[14.5px] font-semibold text-[var(--text)]">
+                  Gemini AI Diagnosis
+                </div>
+                <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
+                  Bounded agent inspects signals &amp; cites verified evidence IDs.
+                </p>
+              </Link>
+
+              <Link
+                href={incidents[0] ? `/incidents/${incidents[0].id}` : "/scenarios"}
+                className="rounded-[12px] border border-[var(--border)] bg-[var(--glass-strong)] p-3.5 transition-colors hover:border-[var(--accent-border)]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="micro-label">Step 4</span>
+                  <ShieldCheck className="h-4 w-4 text-[var(--ok)]" />
+                </div>
+                <div className="mt-1.5 text-[14.5px] font-semibold text-[var(--text)]">
+                  Approve, Verify &amp; Close
+                </div>
+                <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
+                  Review 8 safety guards, execute safely, verify recovery &amp; PIR.
+                </p>
+              </Link>
+            </div>
+          </section>
+
           {/* Section 1: Active Alerts & Incidents */}
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-4">
@@ -133,6 +252,16 @@ export default function OverviewPage() {
               </span>
             </div>
 
+            {incidents.length === 0 ? (
+              <EmptyState
+                title="No incidents recorded in PostgreSQL yet"
+                description="Run a scenario (like Scenario A: Connection pool collapsed) to create a live incident and inspect Gemini AI's investigation."
+                actionLabel="Go to Scenario Runner"
+                onAction={() => {
+                  window.location.href = "/scenarios";
+                }}
+              />
+            ) : (
             <div className="ops-table-wrap">
               <table className="ops-table min-w-[1190px]">
                 <colgroup>
@@ -231,8 +360,89 @@ export default function OverviewPage() {
                 </tbody>
               </table>
             </div>
+            )}
           </section>
 
+          {/* Clean Service Health Summary Grid */}
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="section-title">Kolapata Pay Service Health</h2>
+                <p className="mt-0.5 text-[13.5px] text-[var(--text-muted)]">
+                  At-a-glance status across customer-facing Edge services and Internal background services.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDeepSre((v) => !v)}
+                className="ops-btn"
+              >
+                {showDeepSre ? (
+                  <ChevronDown className="h-4 w-4" />
+                ) : (
+                  <ChevronRight className="h-4 w-4" />
+                )}
+                {showDeepSre
+                  ? "Hide Advanced SRE Metrics & Burn Ladder"
+                  : "Show Advanced SRE Metrics & Burn Ladder"}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {services.map((svc) => {
+                const isFailing =
+                  svc.onEdgePath &&
+                  svc.userVisibleErrorRate !== null &&
+                  svc.userVisibleErrorRate > 0.1;
+                return (
+                  <div
+                    key={svc.id}
+                    className={cn(
+                      "ops-card p-4 space-y-2",
+                      isFailing && "border-[var(--danger-border)]"
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[13.5px] font-semibold text-[var(--text)] truncate">
+                        {svc.name}
+                      </span>
+                      <StatusBadge
+                        status={
+                          !svc.onEdgePath
+                            ? "internal"
+                            : isFailing
+                            ? "degraded"
+                            : "healthy"
+                        }
+                      />
+                    </div>
+                    <div className="flex items-baseline justify-between text-[13px]">
+                      <span className="text-[var(--text-muted)]">Error Rate</span>
+                      <span
+                        className={cn(
+                          "font-mono font-semibold tabular-nums",
+                          isFailing ? "text-[var(--danger)]" : "text-[var(--text)]"
+                        )}
+                      >
+                        {svc.userVisibleErrorRate !== null
+                          ? `${svc.userVisibleErrorRate.toFixed(2)}%`
+                          : `${svc.rawErrorRate.toFixed(1)}% (internal)`}
+                      </span>
+                    </div>
+                    <div className="flex items-baseline justify-between text-[12.5px] text-[var(--text-muted)]">
+                      <span>30d Budget Left</span>
+                      <span className="font-mono tabular-nums">
+                        {svc.budgetRemainingPct.toFixed(1)}%
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {showDeepSre && (
+          <>
           {/* Section 2: Per-Service SLI, Exclusions & Error Budget */}
           <section className="relative space-y-3">
             <TinyTeaSprig
@@ -591,6 +801,8 @@ export default function OverviewPage() {
               </table>
             </div>
           </section>
+          </>
+          )}
         </>
       )}
     </div>

@@ -84,7 +84,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     killSwitchActive,
     toggleKillSwitch,
     degradedReason,
-    setDegradedReason,
     dataMode,
     incidents,
     signOut,
@@ -253,26 +252,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <div className="flex flex-wrap min-[880px]:flex-nowrap items-center gap-2.5 min-[880px]:gap-3 shrink-0 max-w-full">
-              {/* Degraded Mode Simulator Toggle */}
-              <button
-                type="button"
-                onClick={() =>
-                  setDegradedReason(
-                    degradedReason
-                      ? null
-                      : "Tempo TraceQL & Reasoning LLM unreachable (timeout > 2s)"
-                  )
-                }
-                title="Toggle simulated telemetry/LLM degraded mode"
-                className={cn(
-                  "ops-btn ops-btn-degraded",
-                  degradedReason &&
-                    "border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn)]"
-                )}
-              >
-                {degradedReason ? t("shell.clearDegraded") : t("shell.simDegraded")}
-              </button>
-
               {/* Auth Status / Role Switcher */}
               {user ? (
                 <div className="ops-role-control h-10 flex items-center gap-2.5 rounded-[10px] border border-[var(--accent-border)] bg-[var(--accent-bg)] px-3">

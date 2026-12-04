@@ -574,6 +574,136 @@ export default function IncidentWorkspacePage() {
 
       {viewState === "ready" && (
         <>
+          {/* 5-Step Guided Progress Stepper + Next Recommended Action */}
+          {(() => {
+            const hasAi =
+              incident.trajectory.length > 0 ||
+              incident.attribution.status === "attributed";
+            const isApprovedOrBeyond =
+              incident.status === "EXECUTING" ||
+              incident.status === "VERIFYING" ||
+              incident.status === "RESOLVED";
+            const isVerified =
+              incident.verification.symptomResolved ||
+              incident.status === "RESOLVED";
+            const isClosed = incident.status === "RESOLVED";
+            const firstAction = incident.plan[0];
+
+            const steps = [
+              { num: 1, label: "Detected", done: true },
+              { num: 2, label: "AI Diagnosed", done: hasAi },
+              { num: 3, label: "Human Approved", done: isApprovedOrBeyond },
+              { num: 4, label: "Fix Verified", done: isVerified },
+              { num: 5, label: "Closed", done: isClosed },
+            ];
+
+            let nextTitle = "Run Gemini AI Investigation";
+            let nextDesc =
+              "Let the bounded Gemini agent inspect metrics, logs, and recent changes to verify root cause.";
+            let nextActionLabel: string | null = t("inc.runGemini");
+            let onNextAction: (() => void) | null = () => handleRunAgent("llm");
+
+            if (incident.status === "ESCALATED") {
+              nextTitle = "Escalated by Safety Gate";
+              nextDesc =
+                "Automated remediation was blocked by safety policy (e.g., recent human change, self-heal conflict, or missing prior fix). Review Attribution & Audit tabs or supply operator input.";
+              nextActionLabel = "View Recovery Plan";
+              onNextAction = () => setActiveTab("plan");
+            } else if (incident.status === "NEEDS_REVIEW") {
+              nextTitle = "Human Clarification Needed";
+              nextDesc =
+                incident.needsReviewReason ||
+                "Evidence is incomplete or attribution was declined. Supply operator input on the Attribution tab.";
+              nextActionLabel = t("state.supplyOperatorInput");
+              onNextAction = () => setActiveTab("attribution");
+            } else if (
+              incident.status === "AWAITING_APPROVAL" &&
+              firstAction &&
+              firstAction.approvalState === "pending"
+            ) {
+              nextTitle = "Step 3: Review & Approve Safe Fix";
+              nextDesc = `Proposed action: ${firstAction.title}. All 8 safety guards passed; human approval is required before execution.`;
+              nextActionLabel = t("inc.plan.approveExecute");
+              onNextAction = () => handleApproveAction(firstAction.id);
+            } else if (incident.trajectory.length === 0 && !isApprovedOrBeyond) {
+              nextTitle = "Step 2: Run Gemini AI Investigation";
+              nextDesc =
+                "Click Run Gemini AI to execute the multi-step SRE investigation and see its reasoning in Agent Trajectory.";
+              nextActionLabel = t("inc.runGemini");
+              onNextAction = () => handleRunAgent("llm");
+            } else if (
+              incident.status === "VERIFYING" &&
+              !incident.verification.symptomResolved
+            ) {
+              nextTitle = "Step 4: Verify Service Recovery";
+              nextDesc =
+                "The fix has been applied. Confirm that user-visible error rates dropped over the 180s hold window.";
+              nextActionLabel = t("inc.verif.simRecovery");
+              onNextAction = () => handleSimulateSymptomRecovered();
+            } else if (
+              incident.status === "VERIFYING" &&
+              incident.verification.symptomResolved
+            ) {
+              nextTitle = "Step 5: Close Incident";
+              nextDesc =
+                "Two-part verification (cause removed + symptom resolved) passed! You can now safely close this incident.";
+              nextActionLabel = t("inc.verif.closeGate");
+              onNextAction = () => handleCloseIncident();
+            } else if (isClosed) {
+              nextTitle = "Incident Resolved — Generate Report";
+              nextDesc =
+                "This incident is closed. Generate a Post-Incident Review (PIR) to capture timeline, root cause, and lessons learned.";
+              nextActionLabel = t("inc.generatePir");
+              onNextAction = () => handleGeneratePir();
+            }
+
+            return (
+              <div className="ops-card space-y-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  {steps.map((st) => (
+                    <div
+                      key={st.num}
+                      className={cn(
+                        "flex-1 min-w-[130px] rounded-[10px] border px-3 py-2 flex items-center gap-2 text-[12.5px] whitespace-nowrap",
+                        st.done
+                          ? "border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok)] font-medium"
+                          : "border-[var(--border)] bg-[var(--glass-strong)] text-[var(--text-muted)]"
+                      )}
+                    >
+                      <span className="font-mono text-[12px] font-semibold">
+                        {st.done ? "✓" : `${st.num}.`}
+                      </span>
+                      <span>{st.label}</span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="rounded-[12px] border border-[var(--accent-border)] bg-[var(--accent-bg)] p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                  <div className="space-y-1 min-w-0">
+                    <div className="micro-label text-[var(--accent)]">
+                      Next Recommended Action
+                    </div>
+                    <div className="text-[15.5px] font-semibold text-[var(--text)]">
+                      {nextTitle}
+                    </div>
+                    <p className="text-[13.5px] text-[var(--text-muted)]">
+                      {nextDesc}
+                    </p>
+                  </div>
+                  {nextActionLabel && onNextAction && (
+                    <button
+                      type="button"
+                      disabled={busyOp}
+                      onClick={onNextAction}
+                      className="ops-btn ops-btn-primary shrink-0"
+                    >
+                      {busyOp ? "..." : nextActionLabel}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
           {incident.status === "NEEDS_REVIEW" && incident.needsReviewReason && (
             <NeedsReviewCallout
               heading={t("state.needsReviewHeading")}

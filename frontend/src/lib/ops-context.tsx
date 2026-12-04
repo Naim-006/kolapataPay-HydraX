@@ -127,7 +127,9 @@ export function OpsProvider({ children }: { children: React.ReactNode }) {
             return mapBackendIncidentToUi(detail, mapTrajectorySteps(rawSteps));
           })
         );
-        setIncidents([...detailed, ...INCIDENTS_FIXTURE]);
+        setIncidents(detailed);
+      } else {
+        setIncidents([]);
       }
       setServices((prev) => prev.map((s) => ({ ...s, provenance: "measured" })));
       setDataMode("live");

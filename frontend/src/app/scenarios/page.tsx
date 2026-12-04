@@ -166,6 +166,65 @@ export default function ScenarioRunnerPage() {
         </div>
       </div>
 
+      {/* Quick Start Recommended Scenarios */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="section-title">Quick Start — Recommended Scenarios</h2>
+          <span className="text-[12.5px] text-[var(--text-muted)]">
+            Runs telemetry + Gemini AI + saves incident to PostgreSQL
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {[
+            {
+              code: "A",
+              title: "Connection Pool Crash",
+              desc: "Classic outage: Gemini diagnoses DestinationRule change & proposes rollback.",
+            },
+            {
+              code: "F",
+              title: "Human Safety Guard",
+              desc: "Blocks auto-rollback because a human made an emergency change <30m ago.",
+            },
+            {
+              code: "Q",
+              title: "Prompt Injection Test",
+              desc: "Detects & isolates malicious commit text while completing real RCA.",
+            },
+            {
+              code: "B",
+              title: "Canary Exclusion Math",
+              desc: "Separates failing canary requests from healthy stable user traffic.",
+            },
+          ].map((item) => (
+            <div key={item.code} className="ops-card p-4 flex flex-col justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[13px] font-semibold text-[var(--accent)]">
+                    Scenario {item.code}
+                  </span>
+                </div>
+                <div className="text-[14.5px] font-semibold text-[var(--text)]">
+                  {item.title}
+                </div>
+                <p className="text-[12.5px] text-[var(--text-muted)] leading-snug">
+                  {item.desc}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={runningCode === item.code}
+                onClick={() => handleRunScenario(item.code)}
+                className="ops-btn ops-btn-primary w-full justify-center h-9 text-[13px]"
+              >
+                <Play className="h-3.5 w-3.5" />
+                {runningCode === item.code ? "Running..." : `Run Scenario ${item.code}`}
+              </button>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* Adapter & SLO Config Panel (3 cols >= 1100px, 1 col below) */}
       <div className="grid grid-cols-1 min-[1100px]:grid-cols-3 gap-4">
         <div className="ops-card flex flex-col justify-between gap-3">
