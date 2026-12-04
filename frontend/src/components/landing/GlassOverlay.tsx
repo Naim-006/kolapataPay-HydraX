@@ -1,17 +1,25 @@
 "use client";
 
 import React from "react";
+import { cn } from "@/lib/utils";
+
+interface GlassOverlayProps {
+  className?: string;
+}
 
 /**
  * Frosted-glass overlay panel inspired by reference image #4:
  * sits over part of the floating leaf field so leaves pass behind it
  * and appear refracted/blurred through the translucent surface.
  */
-export function GlassOverlay() {
+export function GlassOverlay({ className }: GlassOverlayProps) {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-x-0 top-16 mx-auto max-w-[1320px] h-[610px] px-4 sm:px-8 z-[4]"
+      className={cn(
+        "pointer-events-none absolute inset-x-0 top-16 mx-auto max-w-[1320px] h-[610px] px-4 sm:px-8 z-[4]",
+        className
+      )}
     >
       <div
         className="w-full h-full rounded-[28px] border border-white/[0.08] shadow-[0_24px_80px_rgba(0,0,0,0.45)]"

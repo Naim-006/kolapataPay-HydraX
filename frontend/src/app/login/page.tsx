@@ -254,7 +254,7 @@ function AuthPageInner() {
       <LeafField pointerRef={pointerRef} reducedMotion={reducedMotion} />
 
       {/* Frosted glass overlay layer */}
-      <GlassOverlay />
+      <GlassOverlay className="bottom-6 h-auto min-h-[680px]" />
 
       {/* Standalone Top Header matching Image #1 */}
       <header className="relative z-30 w-full">
