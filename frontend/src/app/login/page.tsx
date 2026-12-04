@@ -282,7 +282,7 @@ function AuthPageInner() {
       </header>
 
       {/* Main Centered Auth Layout */}
-      <main className="relative z-10 flex-1 flex items-center justify-center px-6 py-10">
+      <main className="relative z-10 flex-1 flex items-start justify-center px-6 pt-6 sm:pt-10 pb-12">
         <div className="max-w-[580px] w-full space-y-6">
           {/* Centered Headline */}
           <motion.div
