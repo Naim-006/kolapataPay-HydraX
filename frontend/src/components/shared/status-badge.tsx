@@ -63,8 +63,10 @@ export function StatusBadge({
 
     return (
       <span
+        data-tone={tone}
+        data-status={status}
         className={cn(
-          "inline-flex items-center gap-2 font-mono text-[13.5px] font-medium whitespace-nowrap",
+          "ops-status-dot inline-flex items-center gap-2 font-mono text-[13.5px] font-medium whitespace-nowrap",
           textColor[tone],
           className
         )}
@@ -86,7 +88,10 @@ export function StatusBadge({
   };
 
   return (
-    <span className={cn("ops-chip font-mono tracking-tight", toneClasses[tone], className)}>
+    <span
+      data-status={status}
+      className={cn("ops-chip font-mono tracking-tight", toneClasses[tone], className)}
+    >
       {status}
     </span>
   );

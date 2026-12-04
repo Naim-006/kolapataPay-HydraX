@@ -20,6 +20,7 @@ import { RoleSchema, type Role } from "@/lib/schemas";
 import { cn } from "@/lib/utils";
 import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { TeaBackdrop, SoftSidebarSprig } from "@/components/shell/tea-backdrop";
 
 const NAV_ITEMS: {
   href: string;
@@ -70,40 +71,6 @@ function TeaLeafMark({ className }: { className?: string }) {
   );
 }
 
-function CornerBackdropLeaves() {
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
-    >
-      <svg
-        width="420"
-        height="420"
-        viewBox="0 0 240 240"
-        fill="none"
-        className="fixed -top-16 -right-14 opacity-[0.05] text-[var(--accent)]"
-      >
-        <path
-          d="M210 30C120 30 56 78 38 178C136 192 210 124 210 30Z"
-          fill="currentColor"
-        />
-      </svg>
-      <svg
-        width="380"
-        height="380"
-        viewBox="0 0 240 240"
-        fill="none"
-        className="fixed -bottom-20 -left-12 opacity-[0.045] text-[var(--accent)]"
-      >
-        <path
-          d="M30 210C120 210 184 162 202 62C104 48 30 116 30 210Z"
-          fill="currentColor"
-        />
-      </svg>
-    </div>
-  );
-}
-
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { t } = useI18n();
@@ -124,11 +91,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex relative">
-      <CornerBackdropLeaves />
+      <TeaBackdrop />
 
       {/* Floating Glass Sidebar (248px, 16px margin, 20px radius) */}
-      <aside className="relative z-10 sticky top-4 ml-4 my-4 h-[calc(100vh-32px)] w-[248px] shrink-0 rounded-[20px] ops-glass flex flex-col justify-between overflow-y-auto">
-        <div>
+      <aside className="ops-sidebar relative z-10 sticky top-4 ml-4 my-4 h-[calc(100vh-32px)] w-[248px] shrink-0 rounded-[20px] ops-glass ops-glass-textured flex flex-col">
+        {/* Light theme only: static faint tea sprig in lower-left above Timezone footer */}
+        <div
+          aria-hidden="true"
+          className="tea-light-only pointer-events-none select-none absolute inset-0 overflow-hidden rounded-[inherit] z-0"
+        >
+          <SoftSidebarSprig
+            className="absolute bottom-[120px] -left-2 w-[150px] h-[160px] text-[#5F8F58] opacity-[0.20]"
+          />
+        </div>
+        <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden rounded-[inherit] flex flex-col justify-between">
+          <div>
           {/* Brand Header */}
           <div className="px-4 py-4 flex items-center gap-2.5 border-b border-[var(--border)]">
             <div className="h-9 w-9 rounded-[10px] bg-[var(--accent-bg)] border border-[var(--accent-border)] flex items-center justify-center shrink-0">
@@ -163,8 +140,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   key={item.href}
                   href={item.href}
                   title={label}
+                  data-active={isActive ? "true" : undefined}
                   className={cn(
-                    "h-11 flex items-center justify-between rounded-[12px] px-3 text-[14.5px] border transition-colors",
+                    "ops-nav-link h-11 flex items-center justify-between rounded-[12px] px-3 text-[14.5px] border transition-colors",
                     isActive
                       ? "bg-[var(--accent-bg)] text-[var(--accent)] border-[var(--accent-border)] font-medium"
                       : "border-transparent text-[var(--text-muted)] hover:bg-[var(--glass-strong)] hover:text-[var(--text)]"
@@ -174,11 +152,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <Icon className="h-[18px] w-[18px] shrink-0" />
                     <span className="truncate">{label}</span>
                   </span>
-                  {item.matchPrefix === "/incidents" && openIncidents.length > 0 && (
-                    <span className="ops-chip ops-chip-neutral tabular-nums px-2">
-                      {openIncidents.length}
-                    </span>
-                  )}
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    {item.matchPrefix === "/incidents" && openIncidents.length > 0 && (
+                      <span className="ops-chip ops-chip-neutral ops-nav-count tabular-nums px-2">
+                        {openIncidents.length}
+                      </span>
+                    )}
+                    {isActive && (
+                      <TeaLeafMark className="tea-light-only ops-nav-active-leaf h-4 w-4 shrink-0 text-[#3F6B3A]" />
+                    )}
+                  </span>
                 </Link>
               );
             })}
@@ -241,13 +224,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <ProvenanceBadge kind={dataMode === "fixture" ? "fixture data" : "measured"} />
           </div>
         </div>
+        </div>
       </aside>
 
       {/* Main Column */}
       <div className="relative z-10 flex-1 min-w-0 flex flex-col">
         {/* Floating Glass Top Bar */}
         <div className="px-8 pt-4 max-w-[1440px] w-full mx-auto">
-          <header className="ops-glass rounded-[16px] min-h-[56px] px-4 py-2 flex flex-wrap min-[880px]:flex-nowrap items-center justify-between gap-3 min-[880px]:gap-4">
+          <header className="ops-topbar ops-glass ops-glass-textured rounded-[16px] min-h-[56px] px-4 py-2 flex flex-wrap min-[880px]:flex-nowrap items-center justify-between gap-3 min-[880px]:gap-4">
             <div className="flex items-center min-w-0 flex-1 basis-full min-[880px]:basis-auto">
               <span
                 title={EDGE_PATH_TEXT}
@@ -270,7 +254,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }
                 title="Toggle simulated telemetry/LLM degraded mode"
                 className={cn(
-                  "ops-btn",
+                  "ops-btn ops-btn-degraded",
                   degradedReason &&
                     "border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn)]"
                 )}
@@ -279,7 +263,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
 
               {/* Role Switcher */}
-              <div className="h-10 flex items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] px-3">
+              <div className="ops-role-control h-10 flex items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] px-3">
                 <span className="micro-label whitespace-nowrap">
                   {t("shell.role")}
                 </span>
@@ -309,7 +293,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     }
                   }}
                   className={cn(
-                    "ops-btn ops-btn-danger font-semibold",
+                    "ops-btn ops-btn-danger ops-kill-btn font-semibold",
                     killSwitchActive && "border-[var(--danger)]"
                   )}
                 >
