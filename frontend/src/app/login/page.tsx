@@ -16,6 +16,7 @@ import {
   ApiError,
   getGoogleOAuthLoginUrl,
   getGoogleOAuthStatusRequest,
+  resendVerificationRequest,
 } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { BrandLeafLogo } from "@/components/landing/BrandLeafLogo";
@@ -72,18 +73,36 @@ function GoogleIcon() {
 
 function toFriendlyAuthError(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {
-    console.error(`[Auth ${err.code}]`, err.message);
+    console.error(`[Auth ${err.code}]`, err.message, err.detail);
     const code = err.code.toUpperCase();
     if (code.includes("INVALID_CREDENTIALS") || code.includes("UNAUTHORIZED") || code.includes("401")) {
       return "That email or password doesn't look right. Please try again.";
     }
-    if (code.includes("EMAIL_EXISTS") || code.includes("CONFLICT") || code.includes("ALREADY")) {
+    if (code.includes("EMAIL_ALREADY_REGISTERED") || code.includes("EMAIL_EXISTS") || code.includes("CONFLICT")) {
       return "An account with this email already exists. Try signing in instead.";
     }
-    if (code.includes("VALIDATION")) {
-      return "Please check your details and try again.";
+    if (code.includes("EMAIL_DELIVERY_NOT_CONFIGURED")) {
+      return "Email verification is not configured on the server yet. Set SMTP_PASSWORD in .env and restart FastAPI.";
     }
-    return "We couldn't sign you in right now. Please check your details and try again.";
+    if (code.includes("EMAIL_SEND_FAILED")) {
+      return `Could not send verification email via SMTP: ${err.detail || err.message}`;
+    }
+    if (code.includes("EMAIL_NOT_VERIFIED")) {
+      return "Please verify your email address with the 6-digit code sent to your inbox before signing in.";
+    }
+    if (code.includes("INVALID_VERIFICATION_CODE")) {
+      return "That 6-digit verification code is incorrect. Please check your inbox and try again.";
+    }
+    if (code.includes("ROLE_NOT_ASSIGNED")) {
+      return err.message || "Your account does not have that role assigned.";
+    }
+    if (code.includes("INVALID_ROLE")) {
+      return err.message || "Please select a valid team role.";
+    }
+    if (code.includes("VALIDATION")) {
+      return err.message || "Please check your details and try again.";
+    }
+    return err.message || "Authentication failed. Please check your details and try again.";
   }
   console.error("[Auth error]", err);
   return fallback;
@@ -92,19 +111,21 @@ function toFriendlyAuthError(err: unknown, fallback: string): string {
 function AuthPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, signIn, signUp, adoptCookieSession, signOut } = useOps();
+  const { user, signIn, signUp, verifyEmail, adoptCookieSession, signOut } = useOps();
 
   const reducedMotion = useReducedMotion();
   const pointerRef = useSharedPointerRef(reducedMotion);
 
   const [mode, setMode] = useState<"signin" | "signup">("signin");
-  const [email, setEmail] = useState("sre@kolapatapay.demo");
+  const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
-  const [password, setPassword] = useState("ChaBagan!SRE2026");
+  const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [selectedRole, setSelectedRole] = useState(ROLE_OPTIONS[0].value);
   const [selectedRoles, setSelectedRoles] = useState<string[]>([ROLE_OPTIONS[0].value]);
+  const [pendingVerifyEmail, setPendingVerifyEmail] = useState<string | null>(null);
+  const [verifyCode, setVerifyCode] = useState("");
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
   const roleMenuRef = useRef<HTMLDivElement>(null);
   const [googleStatus, setGoogleStatus] = useState<{
@@ -190,19 +211,30 @@ function AuthPageInner() {
 
     setBusy(true);
     try {
-      const signedIn =
-        mode === "signin"
-          ? await signIn(email, password)
-          : await signUp({
-              email,
-              display_name: displayName,
-              password,
-              role: selectedRoles[0] || selectedRole,
-              roles: selectedRoles.length > 0 ? selectedRoles : [selectedRole],
-            });
-      setSuccessMsg(`Welcome, ${signedIn.display_name}! Taking you to your dashboard…`);
-      router.push("/");
+      if (mode === "signin") {
+        const signedIn = await signIn(email, password, selectedRole);
+        setSuccessMsg(`Welcome, ${signedIn.display_name}! Taking you to your dashboard…`);
+        router.push("/");
+      } else {
+        const res = await signUp({
+          email,
+          display_name: displayName,
+          password,
+          role: selectedRoles[0] || selectedRole,
+          roles: selectedRoles.length > 0 ? selectedRoles : [selectedRole],
+        });
+        if (res.verificationRequired) {
+          setPendingVerifyEmail(res.email);
+          setSuccessMsg(res.message);
+        } else {
+          setSuccessMsg(`Welcome, ${res.user.display_name}! Taking you to your dashboard…`);
+          router.push("/");
+        }
+      }
     } catch (err) {
+      if (err instanceof ApiError && err.code === "EMAIL_NOT_VERIFIED") {
+        setPendingVerifyEmail(email.trim().toLowerCase());
+      }
       setErrorMsg(
         toFriendlyAuthError(
           err,
@@ -211,6 +243,35 @@ function AuthPageInner() {
       );
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleVerifyEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingVerifyEmail) return;
+    setErrorMsg(null);
+    setBusy(true);
+    try {
+      const verifiedUser = await verifyEmail(pendingVerifyEmail, verifyCode);
+      setSuccessMsg(`Email verified! Welcome, ${verifiedUser.display_name}.`);
+      router.push("/");
+    } catch (err) {
+      setErrorMsg(
+        toFriendlyAuthError(err, "Invalid verification code. Please check and try again.")
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResendCode = async () => {
+    if (!pendingVerifyEmail) return;
+    setErrorMsg(null);
+    try {
+      const res = await resendVerificationRequest(pendingVerifyEmail);
+      setSuccessMsg(res.message);
+    } catch (err) {
+      setErrorMsg(toFriendlyAuthError(err, "Could not resend verification code."));
     }
   };
 
@@ -424,6 +485,68 @@ function AuthPageInner() {
                 <div className="flex-grow border-t border-white/10" />
               </div>
 
+              {pendingVerifyEmail ? (
+                <form onSubmit={handleVerifyEmail} className="space-y-4">
+                  <div className="rounded-xl border border-[#d4a24f]/35 bg-[#d4a24f]/10 p-4 space-y-1.5">
+                    <div className="text-[13px] font-semibold text-[#f5f2eb]">
+                      Verify your email address
+                    </div>
+                    <p className="text-[12.5px] text-[#c5cfc9]">
+                      Enter the 6-digit verification code sent to{" "}
+                      <span className="font-mono text-[#f5f2eb]">{pendingVerifyEmail}</span> to unlock portal access.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="auth-verify-code"
+                      className="block text-[11px] font-mono uppercase tracking-[0.1em] text-[#8ca398]"
+                    >
+                      6-DIGIT VERIFICATION CODE
+                    </label>
+                    <input
+                      id="auth-verify-code"
+                      type="text"
+                      required
+                      minLength={6}
+                      maxLength={8}
+                      placeholder="123456"
+                      value={verifyCode}
+                      onChange={(e) => setVerifyCode(e.target.value)}
+                      className="w-full rounded-xl border border-white/15 bg-[#0b1512]/90 px-3.5 h-11 text-[16px] font-mono tracking-[0.25em] text-center text-[#f5f2eb] focus:outline-none focus:border-[#d4a24f]"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full h-11 rounded-xl bg-[#d4a24f] hover:bg-[#dfa84e] text-[#0b1512] text-[14px] font-semibold transition-all cursor-pointer"
+                  >
+                    {busy ? "Verifying…" : "Verify Email & Enter Portal"}
+                  </button>
+
+                  <div className="flex items-center justify-between text-[12.5px]">
+                    <button
+                      type="button"
+                      onClick={handleResendCode}
+                      className="text-[#d4a24f] hover:underline cursor-pointer"
+                    >
+                      Resend Code
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingVerifyEmail(null);
+                        setVerifyCode("");
+                      }}
+                      className="text-[#8ca398] hover:text-[#f5f2eb] cursor-pointer"
+                    >
+                      Back to Sign In
+                    </button>
+                  </div>
+                </form>
+              ) : (
+              <>
               {/* Manual Email / Password / Role Form */}
               <form onSubmit={handleSubmit} className="space-y-4">
                 {mode === "signup" && (
@@ -465,55 +588,62 @@ function AuthPageInner() {
                   />
                 </div>
 
-                {mode === "signup" && (
-                  <div className="space-y-1.5" ref={roleMenuRef}>
-                    <label
-                      id="auth-role-label"
-                      htmlFor="auth-role"
-                      className="block text-[11px] font-mono uppercase tracking-[0.1em] text-[#8ca398]"
+                <div className="space-y-1.5" ref={roleMenuRef}>
+                  <label
+                    id="auth-role-label"
+                    htmlFor="auth-role"
+                    className="block text-[11px] font-mono uppercase tracking-[0.1em] text-[#8ca398]"
+                  >
+                    {mode === "signup" ? "YOUR ROLES IN THE TEAM (MULTI-ROLE)" : "SIGN IN AS ROLE"}
+                  </label>
+                  <div className="relative">
+                    <button
+                      id="auth-role"
+                      type="button"
+                      aria-haspopup="listbox"
+                      aria-expanded={roleMenuOpen}
+                      aria-labelledby="auth-role-label auth-role"
+                      onClick={() => setRoleMenuOpen((o) => !o)}
+                      className={cn(
+                        "w-full rounded-xl border bg-[#0b1512]/90 px-3.5 h-11 text-[14px] text-[#f5f2eb] flex items-center justify-between gap-2 transition-all cursor-pointer focus:outline-none",
+                        roleMenuOpen
+                          ? "border-[#d4a24f] ring-2 ring-[#d4a24f]/25"
+                          : "border-white/15 hover:border-[#d4a24f]/45"
+                      )}
                     >
-                      YOUR ROLE IN THE TEAM
-                    </label>
-                    <div className="relative">
-                      <button
-                        id="auth-role"
-                        type="button"
-                        aria-haspopup="listbox"
-                        aria-expanded={roleMenuOpen}
-                        aria-labelledby="auth-role-label auth-role"
-                        onClick={() => setRoleMenuOpen((o) => !o)}
+                      <span className="truncate">
+                        {mode === "signup"
+                          ? selectedRoles
+                              .map((rv) => ROLE_OPTIONS.find((x) => x.value === rv)?.plainLabel ?? rv)
+                              .join(" + ")
+                          : activeRoleOption?.plainLabel ?? selectedRole}
+                      </span>
+                      <ChevronDown
                         className={cn(
-                          "w-full rounded-xl border bg-[#0b1512]/90 px-3.5 h-11 text-[14px] text-[#f5f2eb] flex items-center justify-between gap-2 transition-all cursor-pointer focus:outline-none",
-                          roleMenuOpen
-                            ? "border-[#d4a24f] ring-2 ring-[#d4a24f]/25"
-                            : "border-white/15 hover:border-[#d4a24f]/45"
+                          "h-4 w-4 text-[#d4a24f] shrink-0 transition-transform duration-200",
+                          roleMenuOpen && "rotate-180"
                         )}
-                      >
-                        <span className="truncate">
-                          {activeRoleOption?.plainLabel ?? selectedRole}
-                        </span>
-                        <ChevronDown
-                          className={cn(
-                            "h-4 w-4 text-[#d4a24f] shrink-0 transition-transform duration-200",
-                            roleMenuOpen && "rotate-180"
-                          )}
-                        />
-                      </button>
+                      />
+                    </button>
 
-                      {roleMenuOpen && (
-                        <ul
-                          role="listbox"
-                          aria-labelledby="auth-role-label"
-                          className="absolute z-40 mt-1.5 w-full rounded-xl border border-[#d4a24f]/35 bg-[#0f1d19]/98 backdrop-blur-xl py-1.5 shadow-[0_18px_45px_rgba(0,0,0,0.65)]"
-                        >
-                          {ROLE_OPTIONS.map((r) => {
-                            const isSelected = selectedRoles.includes(r.value);
-                            return (
-                              <li
-                                key={r.value}
-                                role="option"
-                                aria-selected={isSelected}
-                                onClick={() => {
+                    {roleMenuOpen && (
+                      <ul
+                        role="listbox"
+                        aria-labelledby="auth-role-label"
+                        className="absolute z-40 mt-1.5 w-full rounded-xl border border-[#d4a24f]/35 bg-[#0f1d19]/98 backdrop-blur-xl py-1.5 shadow-[0_18px_45px_rgba(0,0,0,0.65)]"
+                      >
+                        {ROLE_OPTIONS.map((r) => {
+                          const isSelected =
+                            mode === "signup"
+                              ? selectedRoles.includes(r.value)
+                              : r.value === selectedRole;
+                          return (
+                            <li
+                              key={r.value}
+                              role="option"
+                              aria-selected={isSelected}
+                              onClick={() => {
+                                if (mode === "signup") {
                                   setSelectedRoles((prev) => {
                                     const next = prev.includes(r.value)
                                       ? prev.length > 1
@@ -523,29 +653,31 @@ function AuthPageInner() {
                                     setSelectedRole(next[0]);
                                     return next;
                                   });
-                                }}
-                                className={cn(
-                                  "px-3.5 py-2.5 cursor-pointer flex items-center justify-between gap-2 transition-colors",
-                                  isSelected
-                                    ? "bg-[#d4a24f]/18 text-[#f5f2eb]"
-                                    : "text-[#c5cfc9] hover:bg-white/[0.06] hover:text-[#f5f2eb]"
-                                )}
-                              >
-                                <span className="text-[13.5px] font-medium">{r.plainLabel}</span>
+                                } else {
+                                  setSelectedRole(r.value);
+                                  setRoleMenuOpen(false);
+                                }
+                              }}
+                              className={cn(
+                                "px-3.5 py-2.5 cursor-pointer flex items-center justify-between gap-2 transition-colors",
+                                isSelected
+                                  ? "bg-[#d4a24f]/18 text-[#f5f2eb]"
+                                  : "text-[#c5cfc9] hover:bg-white/[0.06] hover:text-[#f5f2eb]"
+                              )}
+                            >
+                              <span className="text-[13.5px] font-medium">{r.plainLabel}</span>
+                              {mode === "signup" && (
                                 <span className="text-[11px] font-mono text-[#d4a24f]">
                                   {isSelected ? "Selected" : "Add"}
                                 </span>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      )}
-                    </div>
-                    <p className="text-[11.5px] text-[#8ca398]">
-                      Active roles: {selectedRoles.join(" + ")}
-                    </p>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
                   </div>
-                )}
+                </div>
 
                 <div className="space-y-1.5">
                   <label
@@ -609,6 +741,8 @@ function AuthPageInner() {
                     : "Create My Account"}
                 </button>
               </form>
+              </>
+              )}
             </div>
           </motion.div>
         </div>

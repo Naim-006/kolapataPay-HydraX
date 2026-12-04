@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -401,36 +401,71 @@ def parse_raw_logs(
 
 @router.get("/git/changes")
 def list_github_and_mesh_changes(
-    repo: str = Query(default="Naim-006/kolapataPay-HydraX"),
+    request: Request,
+    repo: str | None = Query(default=None),
     limit: int = Query(default=6, ge=1, le=20),
     session: Session = Depends(get_db),
     _user: AuthenticatedUser = Depends(require_perm("incidents:read")),
 ) -> dict[str, Any]:
-    """Fetch recent commits from GitHub API (with local git log + DB fallback)."""
+    """Fetch recent commits & changed files from GitHub API (authenticated when GITHUB_TOKEN is set)."""
     import httpx
     import subprocess
+    from backend.config import get_settings
+
+    settings = getattr(request.app.state, "settings", None) or get_settings()
+    target_repo = (repo or getattr(settings, "github_repo", "") or "ajmine03/kolapataPay-HydraX").strip()
+    token = str(getattr(settings, "github_token", "") or "").strip()
+
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "chabagan-ops-ai"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
 
     github_commits: list[dict[str, Any]] = []
-    source_used = "github_api"
+    source_used = "github_api_authenticated" if token else "github_api"
     try:
         resp = httpx.get(
-            f"https://api.github.com/repos/{repo}/commits",
+            f"https://api.github.com/repos/{target_repo}/commits",
             params={"per_page": limit},
-            headers={"Accept": "application/vnd.github+json", "User-Agent": "chabagan-ops-ai"},
-            timeout=4.0,
+            headers=headers,
+            follow_redirects=True,
+            timeout=6.0,
         )
         if resp.status_code == 200:
-            for item in resp.json()[:limit]:
+            raw_list = resp.json()[:limit]
+            for idx, item in enumerate(raw_list):
+                full_sha = str(item.get("sha", ""))
                 commit_obj = item.get("commit") or {}
                 author_obj = commit_obj.get("author") or {}
+                files_out: list[dict[str, Any]] = []
+                if idx < 3 and full_sha:
+                    try:
+                        det = httpx.get(
+                            f"https://api.github.com/repos/{target_repo}/commits/{full_sha}",
+                            headers=headers,
+                            follow_redirects=True,
+                            timeout=4.0,
+                        )
+                        if det.status_code == 200:
+                            for f in (det.json().get("files") or [])[:6]:
+                                files_out.append(
+                                    {
+                                        "filename": str(f.get("filename", "")),
+                                        "status": str(f.get("status", "modified")),
+                                        "additions": int(f.get("additions", 0)),
+                                        "deletions": int(f.get("deletions", 0)),
+                                    }
+                                )
+                    except Exception:
+                        pass
                 github_commits.append(
                     {
-                        "sha": str(item.get("sha", ""))[:8],
+                        "sha": full_sha[:8],
                         "message": str(commit_obj.get("message", "")).splitlines()[0],
                         "author": str(author_obj.get("name") or "unknown"),
                         "committed_at": str(author_obj.get("date") or ""),
                         "url": str(item.get("html_url") or ""),
-                        "source": "github_api",
+                        "files": files_out,
+                        "source": source_used,
                     }
                 )
         else:
@@ -456,7 +491,8 @@ def list_github_and_mesh_changes(
                             "author": parts[1],
                             "committed_at": parts[2],
                             "message": parts[3],
-                            "url": f"https://github.com/{repo}/commit/{parts[0]}",
+                            "url": f"https://github.com/{target_repo}/commit/{parts[0]}",
+                            "files": [],
                             "source": "local_git",
                         }
                     )
@@ -468,7 +504,7 @@ def list_github_and_mesh_changes(
     ).all()
 
     return {
-        "repo": repo,
+        "repo": target_repo,
         "source": source_used if github_commits else "postgresql",
         "commits": github_commits,
         "mesh_changes": [

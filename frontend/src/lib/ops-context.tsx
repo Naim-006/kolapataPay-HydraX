@@ -27,7 +27,9 @@ import {
   signupRequest,
   switchRoleRequest,
   toggleKillSwitchRequest,
+  verifyEmailRequest,
   type AuthUser,
+  type SignupResponse,
 } from "./api-client";
 
 export interface PolicyConfig {
@@ -67,14 +69,15 @@ interface OpsContextValue {
   lastSyncedAt: string | null;
   refreshLiveIncidents: () => Promise<void>;
   upsertIncident: (incident: Incident) => void;
-  signIn: (email: string, password: string) => Promise<AuthUser>;
+  signIn: (email: string, password: string, role?: string) => Promise<AuthUser>;
   signUp: (payload: {
     email: string;
     display_name: string;
     password: string;
     role?: string;
     roles?: string[];
-  }) => Promise<AuthUser>;
+  }) => Promise<SignupResponse>;
+  verifyEmail: (email: string, code: string) => Promise<AuthUser>;
   switchRole: (role: string) => Promise<AuthUser>;
   adoptCookieSession: () => Promise<AuthUser>;
   signOut: () => Promise<void>;
@@ -213,8 +216,8 @@ export function OpsProvider({ children }: { children: React.ReactNode }) {
   }, [refreshLiveIncidents]);
 
   const signIn = useCallback(
-    async (email: string, password: string) => {
-      const loggedIn = await loginRequest(email, password);
+    async (email: string, password: string, selectedRole?: string) => {
+      const loggedIn = await loginRequest(email, password, selectedRole);
       setUser(loggedIn);
       setRole(loggedIn.uiRole);
       setDataMode("live");
@@ -232,12 +235,26 @@ export function OpsProvider({ children }: { children: React.ReactNode }) {
       role?: string;
       roles?: string[];
     }) => {
-      const created = await signupRequest(payload);
-      setUser(created);
-      setRole(created.uiRole);
+      const res = await signupRequest({ ...payload, require_verification: true });
+      if (!res.verificationRequired) {
+        setUser(res.user);
+        setRole(res.user.uiRole);
+        setDataMode("live");
+        await refreshLiveIncidents();
+      }
+      return res;
+    },
+    [refreshLiveIncidents]
+  );
+
+  const verifyEmail = useCallback(
+    async (email: string, code: string) => {
+      const verifiedUser = await verifyEmailRequest(email, code);
+      setUser(verifiedUser);
+      setRole(verifiedUser.uiRole);
       setDataMode("live");
       await refreshLiveIncidents();
-      return created;
+      return verifiedUser;
     },
     [refreshLiveIncidents]
   );
@@ -333,6 +350,7 @@ export function OpsProvider({ children }: { children: React.ReactNode }) {
         upsertIncident,
         signIn,
         signUp,
+        verifyEmail,
         switchRole,
         adoptCookieSession,
         signOut,

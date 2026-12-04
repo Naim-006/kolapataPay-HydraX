@@ -122,6 +122,8 @@ async function apiFetch<T>(
     retryRefresh &&
     !path.startsWith("/auth/login") &&
     !path.startsWith("/auth/signup") &&
+    !path.startsWith("/auth/verify-email") &&
+    !path.startsWith("/auth/resend-verification") &&
     !path.startsWith("/auth/refresh")
   ) {
     const refRes = await fetch(`${base}/auth/refresh`, {
@@ -159,14 +161,29 @@ async function apiFetch<T>(
   return parsed as T;
 }
 
-export async function loginRequest(email: string, password: string): Promise<AuthUser> {
+export async function loginRequest(
+  email: string,
+  password: string,
+  role?: string
+): Promise<AuthUser> {
   const data = await apiFetch<{ user: Omit<AuthUser, "uiRole"> }>("/auth/login", {
     method: "POST",
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, ...(role ? { role } : {}) }),
   });
   setSessionHint(true);
   return { ...data.user, uiRole: normalizeRoleForUi(data.user.role) };
 }
+
+export type SignupResponse =
+  | {
+      verificationRequired: true;
+      email: string;
+      message: string;
+    }
+  | {
+      verificationRequired: false;
+      user: AuthUser;
+    };
 
 export async function signupRequest(payload: {
   email: string;
@@ -174,13 +191,46 @@ export async function signupRequest(payload: {
   password: string;
   role?: string;
   roles?: string[];
-}): Promise<AuthUser> {
-  const data = await apiFetch<{ user: Omit<AuthUser, "uiRole"> }>("/auth/signup", {
+  require_verification?: boolean;
+}): Promise<SignupResponse> {
+  const data = await apiFetch<{
+    verification_required?: boolean;
+    message?: string;
+    user: Omit<AuthUser, "uiRole">;
+  }>("/auth/signup", {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ ...payload, require_verification: payload.require_verification ?? true }),
+  });
+  if (data.verification_required) {
+    return {
+      verificationRequired: true,
+      email: data.user.email,
+      message: String(data.message || "Check your email inbox to verify your account."),
+    };
+  }
+  setSessionHint(true);
+  return {
+    verificationRequired: false,
+    user: { ...data.user, uiRole: normalizeRoleForUi(data.user.role) },
+  };
+}
+
+export async function verifyEmailRequest(email: string, code: string): Promise<AuthUser> {
+  const data = await apiFetch<{ user: Omit<AuthUser, "uiRole"> }>("/auth/verify-email", {
+    method: "POST",
+    body: JSON.stringify({ email, code }),
   });
   setSessionHint(true);
   return { ...data.user, uiRole: normalizeRoleForUi(data.user.role) };
+}
+
+export async function resendVerificationRequest(email: string): Promise<{
+  message: string;
+}> {
+  return apiFetch("/auth/resend-verification", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
 }
 
 export async function switchRoleRequest(role: string): Promise<AuthUser> {

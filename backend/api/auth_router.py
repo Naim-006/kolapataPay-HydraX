@@ -4,8 +4,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+import smtplib
 import uuid
 from datetime import datetime, timezone
+from email.message import EmailMessage
 from typing import Any
 from urllib.parse import urlencode
 
@@ -43,6 +45,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 class LoginRequest(BaseModel):
     email: str = Field(min_length=3, max_length=192)
     password: str = Field(min_length=1, max_length=256)
+    role: str | None = None
 
 
 class SignupRequest(BaseModel):
@@ -51,6 +54,16 @@ class SignupRequest(BaseModel):
     password: str = Field(min_length=8, max_length=256)
     role: str | None = None
     roles: list[str] | None = None
+    require_verification: bool = False
+
+
+class VerifyEmailRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=192)
+    code: str = Field(min_length=4, max_length=16)
+
+
+class ResendVerificationRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=192)
 
 
 class SwitchRoleRequest(BaseModel):
@@ -99,6 +112,59 @@ def _set_auth_cookies(
 def _clear_auth_cookies(response: JSONResponse) -> None:
     response.delete_cookie(COOKIE_SPEC.access_cookie_name, path="/")
     response.delete_cookie(COOKIE_SPEC.refresh_cookie_name, path="/")
+
+
+def _smtp_configured(settings: Any) -> bool:
+    return bool(
+        str(getattr(settings, "smtp_host", "")).strip()
+        and str(getattr(settings, "smtp_user", "")).strip()
+        and str(getattr(settings, "smtp_password", "")).strip()
+    )
+
+
+def _send_verification_email(settings: Any, *, to_email: str, display_name: str, code: str) -> None:
+    msg = EmailMessage()
+    sender = str(getattr(settings, "smtp_from_email", "")).strip() or str(settings.smtp_user).strip()
+    msg["Subject"] = "CHA-BAGAN OPS AI — Verify your email address"
+    msg["From"] = sender
+    msg["To"] = to_email
+    msg.set_content(
+        f"Hello {display_name},\n\n"
+        f"Your CHA-BAGAN OPS AI verification code is: {code}\n\n"
+        "Enter this 6-digit code on the sign-in page to activate your account.\n"
+        "If you did not request this, you can safely ignore this email.\n"
+    )
+    port = int(getattr(settings, "smtp_port", 587))
+    host = str(settings.smtp_host).strip()
+    user = str(settings.smtp_user).strip()
+    password = str(settings.smtp_password).strip()
+    if port == 465:
+        with smtplib.SMTP_SSL(host, port, timeout=15) as smtp:
+            smtp.login(user, password)
+            smtp.send_message(msg)
+    else:
+        with smtplib.SMTP(host, port, timeout=15) as smtp:
+            if bool(getattr(settings, "smtp_use_tls", True)):
+                smtp.starttls()
+            smtp.login(user, password)
+            smtp.send_message(msg)
+
+
+def _is_email_verified(session: Session, user_id: uuid.UUID) -> tuple[bool, str | None]:
+    """Check user_verification event stream; users without verification events (seeded/legacy) default verified."""
+    rows = session.scalars(
+        select(DomainEventRow)
+        .where(
+            DomainEventRow.stream_type == "user_verification",
+            DomainEventRow.stream_id == user_id,
+        )
+        .order_by(DomainEventRow.sequence_no.desc())
+        .limit(1)
+    ).all()
+    if not rows:
+        return True, None
+    payload = rows[0].payload or {}
+    return bool(payload.get("verified", False)), payload.get("code")
 
 
 def _get_user_roles(session: Session, user_id: uuid.UUID, primary_role: Role) -> list[str]:
@@ -259,6 +325,59 @@ def signup(payload: SignupRequest, request: Request, session: Session = Depends(
         ),
         emit_outbox=False,
     )
+    if payload.require_verification:
+        if not _smtp_configured(settings):
+            session.rollback()
+            return error_response(
+                503,
+                "EMAIL_DELIVERY_NOT_CONFIGURED",
+                "Real email verification requires SMTP settings.",
+                "Set SMTP_HOST, SMTP_USER, and SMTP_PASSWORD in .env and restart FastAPI.",
+            )
+        code = f"{secrets.randbelow(900000) + 100000}"
+        try:
+            _send_verification_email(
+                settings,
+                to_email=email,
+                display_name=display_name,
+                code=code,
+            )
+        except Exception as exc:
+            session.rollback()
+            return error_response(
+                502,
+                "EMAIL_SEND_FAILED",
+                "Could not deliver verification email via SMTP.",
+                str(exc),
+            )
+        store.append_event_in_session(
+            session,
+            DomainEvent(
+                stream_type="user_verification",
+                stream_id=user.id,
+                event_type="email_verification_pending",
+                actor=email,
+                actor_role=role_enum.value,
+                payload={"verified": False, "code": code},
+                occurred_at=now,
+            ),
+            emit_outbox=False,
+        )
+        session.commit()
+        return JSONResponse(
+            status_code=201,
+            content={
+                "verification_required": True,
+                "user": {
+                    "id": str(user.id),
+                    "email": user.email,
+                    "display_name": user.display_name,
+                    "role": role_enum.value,
+                    "roles": [r.value for r in normalized_roles],
+                },
+                "message": f"Verification code sent to {user.email}. Check your inbox to activate portal access.",
+            },
+        )
     return _issue_session_response(
         session=session,
         user=user,
@@ -296,11 +415,39 @@ def login(payload: LoginRequest, request: Request, session: Session = Depends(ge
         session.commit()
         return error_response(401, "INVALID_CREDENTIALS", "Invalid email or password.")
 
+    verified, _ = _is_email_verified(session, user.id)
+    if not verified:
+        return error_response(
+            403,
+            "EMAIL_NOT_VERIFIED",
+            "Please verify your email address before signing in.",
+            "Enter the 6-digit verification code or request a new code.",
+        )
+
     role_row = session.get(RoleRow, user.role_id)
     if role_row is None:
         return error_response(500, "ROLE_MISSING", "Assigned role could not be resolved.")
 
     role_enum = normalize_role(role_row.name)
+    if payload.role:
+        try:
+            requested = normalize_role(payload.role)
+        except ValueError as exc:
+            return error_response(422, "INVALID_ROLE", str(exc))
+        allowed = _get_user_roles(session, user.id, role_enum)
+        if requested.value not in allowed:
+            return error_response(
+                403,
+                "ROLE_NOT_ASSIGNED",
+                f"Your account does not have the '{requested.value}' role.",
+            )
+        if requested != role_enum:
+            req_role_row = session.scalar(select(RoleRow).where(RoleRow.name == requested.value))
+            if req_role_row is not None:
+                user.role_id = req_role_row.id
+                user.updated_at = now
+                role_enum = requested
+
     return _issue_session_response(
         session=session,
         user=user,
@@ -494,6 +641,115 @@ def me(
     }
 
 
+@router.post("/verify-email")
+def verify_email(
+    payload: VerifyEmailRequest,
+    request: Request,
+    session: Session = Depends(get_db),
+) -> JSONResponse:
+    settings = request.app.state.settings
+    now = datetime.now(timezone.utc)
+    ip, ua = _client_meta(request)
+    email = payload.email.strip().lower()
+    user = session.scalar(select(UserRow).where(UserRow.email == email))
+    if user is None:
+        return error_response(404, "USER_NOT_FOUND", "No account found for this email.")
+
+    verified, expected_code = _is_email_verified(session, user.id)
+    if not verified:
+        if not expected_code or payload.code.strip() != str(expected_code):
+            return error_response(400, "INVALID_VERIFICATION_CODE", "The verification code is incorrect.")
+        role_row = session.get(RoleRow, user.role_id)
+        role_enum = normalize_role(role_row.name) if role_row else Role.SERVICE_OWNER
+        store = PostgresAuditStore(request.app.state.session_factory)
+        store.append_event_in_session(
+            session,
+            DomainEvent(
+                stream_type="user_verification",
+                stream_id=user.id,
+                event_type="email_verified",
+                actor=email,
+                actor_role=role_enum.value,
+                payload={"verified": True},
+                occurred_at=now,
+            ),
+            emit_outbox=False,
+        )
+    else:
+        role_row = session.get(RoleRow, user.role_id)
+        role_enum = normalize_role(role_row.name) if role_row else Role.SERVICE_OWNER
+
+    return _issue_session_response(
+        session=session,
+        user=user,
+        role_enum=role_enum,
+        settings=settings,
+        now=now,
+        ip=ip,
+        ua=ua,
+        audit_event_type="email_verified_login",
+        audit_detail=f"Verified email and signed in as {role_enum.value}",
+        status_code=200,
+    )
+
+
+@router.post("/resend-verification")
+def resend_verification(
+    payload: ResendVerificationRequest,
+    request: Request,
+    session: Session = Depends(get_db),
+) -> JSONResponse:
+    settings = request.app.state.settings
+    now = datetime.now(timezone.utc)
+    email = payload.email.strip().lower()
+    user = session.scalar(select(UserRow).where(UserRow.email == email))
+    if user is None:
+        return error_response(404, "USER_NOT_FOUND", "No account found for this email.")
+    verified, _ = _is_email_verified(session, user.id)
+    if verified:
+        return JSONResponse(status_code=200, content={"already_verified": True, "message": "Email is already verified."})
+    if not _smtp_configured(settings):
+        return error_response(
+            503,
+            "EMAIL_DELIVERY_NOT_CONFIGURED",
+            "Real email verification requires SMTP settings.",
+            "Set SMTP_HOST, SMTP_USER, and SMTP_PASSWORD in .env and restart FastAPI.",
+        )
+
+    code = f"{secrets.randbelow(900000) + 100000}"
+    try:
+        _send_verification_email(
+            settings,
+            to_email=email,
+            display_name=user.display_name,
+            code=code,
+        )
+    except Exception as exc:
+        return error_response(502, "EMAIL_SEND_FAILED", "Could not deliver verification email via SMTP.", str(exc))
+
+    role_row = session.get(RoleRow, user.role_id)
+    role_name = role_row.name if role_row else Role.SERVICE_OWNER.value
+    store = PostgresAuditStore(request.app.state.session_factory)
+    store.append_event_in_session(
+        session,
+        DomainEvent(
+            stream_type="user_verification",
+            stream_id=user.id,
+            event_type="email_verification_resent",
+            actor=email,
+            actor_role=role_name,
+            payload={"verified": False, "code": code},
+            occurred_at=now,
+        ),
+        emit_outbox=False,
+    )
+    session.commit()
+    return JSONResponse(
+        status_code=200,
+        content={"message": f"A new verification code was sent to {email}."},
+    )
+
+
 @router.post("/switch-role")
 def switch_role(
     payload: SwitchRoleRequest,
@@ -660,11 +916,13 @@ def google_oauth_callback(
     ip, ua = _client_meta(request)
 
     user = session.scalar(select(UserRow).where(UserRow.email == email))
+    role_enum = normalize_role(role_name)
+    role_row = session.scalar(select(RoleRow).where(RoleRow.name == role_enum.value))
+    if role_row is None:
+        return RedirectResponse(url=f"{frontend_login}?oauth_error=roles_not_seeded", status_code=302)
+
+    store = PostgresAuditStore(request.app.state.session_factory)
     if user is None:
-        role_enum = normalize_role(role_name)
-        role_row = session.scalar(select(RoleRow).where(RoleRow.name == role_enum.value))
-        if role_row is None:
-            return RedirectResponse(url=f"{frontend_login}?oauth_error=roles_not_seeded", status_code=302)
         user = UserRow(
             email=email,
             display_name=display_name,
@@ -676,9 +934,39 @@ def google_oauth_callback(
         )
         session.add(user)
         session.flush()
+        store.append_event_in_session(
+            session,
+            DomainEvent(
+                stream_type="user_roles",
+                stream_id=user.id,
+                event_type="user_roles_assigned",
+                actor=email,
+                actor_role=role_enum.value,
+                payload={"roles": [role_enum.value]},
+                occurred_at=now,
+            ),
+            emit_outbox=False,
+        )
     else:
-        role_row = session.get(RoleRow, user.role_id)
-        role_enum = normalize_role(role_row.name) if role_row else Role.SERVICE_OWNER
+        existing_roles = _get_user_roles(session, user.id, role_enum)
+        if role_enum.value not in existing_roles:
+            existing_roles.append(role_enum.value)
+            store.append_event_in_session(
+                session,
+                DomainEvent(
+                    stream_type="user_roles",
+                    stream_id=user.id,
+                    event_type="user_roles_assigned",
+                    actor=email,
+                    actor_role=role_enum.value,
+                    payload={"roles": existing_roles},
+                    occurred_at=now,
+                ),
+                emit_outbox=False,
+            )
+        user.role_id = role_row.id
+        user.updated_at = now
+        session.flush()
 
     resp = RedirectResponse(url=f"{frontend_login}?oauth=success", status_code=302)
     session_resp = _issue_session_response(

@@ -46,6 +46,16 @@ class Settings(BaseSettings):
     google_redirect_uri: str = "http://localhost:8000/auth/google/callback"
     frontend_url: str = "http://localhost:3000"
 
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_use_tls: bool = True
+
+    github_token: str = ""
+    github_repo: str = "ajmine03/kolapataPay-HydraX"
+
 
 def get_settings() -> Settings:
     return Settings()
