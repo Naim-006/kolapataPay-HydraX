@@ -9,6 +9,8 @@ import {
   FlaskConical,
   HeartPulse,
   LayoutGrid,
+  LogIn,
+  LogOut,
   Power,
   Settings,
   ShieldAlert,
@@ -39,6 +41,7 @@ const NAV_ITEMS: {
   { href: "/learning", labelKey: "nav.learning", icon: BookOpen },
   { href: "/health", labelKey: "nav.health", icon: HeartPulse },
   { href: "/settings", labelKey: "nav.settings", icon: Settings },
+  { href: "/login", labelKey: "nav.auth", icon: LogIn },
 ];
 
 const EDGE_PATH_TEXT =
@@ -75,6 +78,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { t } = useI18n();
   const {
+    user,
     role,
     setRole,
     killSwitchActive,
@@ -83,9 +87,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setDegradedReason,
     dataMode,
     incidents,
+    signOut,
   } = useOps();
 
   const [confirmKill, setConfirmKill] = useState(false);
+  const [killError, setKillError] = useState<string | null>(null);
 
   const openIncidents = incidents.filter((i) => i.status !== "RESOLVED");
 
@@ -130,6 +136,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {t("nav.section.console")}
             </div>
             {NAV_ITEMS.map((item) => {
+              const targetHref =
+                item.matchPrefix === "/incidents" && incidents[0]?.id
+                  ? `/incidents/${incidents[0].id}`
+                  : item.href;
               const isActive = item.matchPrefix
                 ? pathname.startsWith(item.matchPrefix)
                 : pathname === item.href;
@@ -138,7 +148,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               return (
                 <Link
                   key={item.href}
-                  href={item.href}
+                  href={targetHref}
                   title={label}
                   data-active={isActive ? "true" : undefined}
                   className={cn(
@@ -173,7 +183,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {t("nav.section.openIncidents")}
             </div>
             <div className="space-y-1.5">
-              {incidents.map((inc) => {
+              {openIncidents.slice(0, 8).map((inc) => {
                 const active = pathname === `/incidents/${inc.id}`;
                 const subline = `${inc.service} · ${inc.status}`;
                 return (
@@ -189,12 +199,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span
+                        title={inc.id}
                         className={cn(
-                          "font-mono text-[14.5px] font-medium",
+                          "font-mono text-[13.5px] font-medium truncate",
                           active ? "text-[var(--accent)]" : "text-[var(--text)]"
                         )}
                       >
-                        {inc.id}
+                        {inc.id.length > 14 ? `${inc.scenarioCode} · ${inc.id.slice(0, 8)}` : inc.id}
                       </span>
                       <StatusBadge status={inc.severity} />
                     </div>
@@ -262,32 +273,60 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {degradedReason ? t("shell.clearDegraded") : t("shell.simDegraded")}
               </button>
 
-              {/* Role Switcher */}
-              <div className="ops-role-control h-10 flex items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] px-3">
-                <span className="micro-label whitespace-nowrap">
-                  {t("shell.role")}
-                </span>
-                <select
-                  aria-label="Operator role"
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as Role)}
-                  className="border-0 bg-transparent min-h-0 h-9 pr-1 text-[14px] font-medium text-[var(--text)] focus:outline-none cursor-pointer"
-                >
-                  {RoleSchema.options.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {/* Auth Status / Role Switcher */}
+              {user ? (
+                <div className="ops-role-control h-10 flex items-center gap-2.5 rounded-[10px] border border-[var(--accent-border)] bg-[var(--accent-bg)] px-3">
+                  <span
+                    title={`${user.email} (${user.role})`}
+                    className="text-[13px] font-medium text-[var(--text)] whitespace-nowrap max-w-[190px] truncate"
+                  >
+                    {user.display_name} · <span className="text-[var(--accent)]">{user.uiRole}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => signOut()}
+                    title={t("shell.signOut")}
+                    className="inline-flex items-center gap-1 rounded-[7px] border border-[var(--border)] bg-[var(--glass-strong)] px-2 py-1 text-[12px] text-[var(--text-muted)] hover:text-[var(--text)] whitespace-nowrap"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    <span>{t("shell.signOut")}</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <div className="ops-role-control h-10 flex items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] px-3">
+                    <span className="micro-label whitespace-nowrap">
+                      {t("shell.role")}
+                    </span>
+                    <select
+                      aria-label="Operator role"
+                      value={role}
+                      onChange={(e) => setRole(e.target.value as Role)}
+                      className="border-0 bg-transparent min-h-0 h-9 pr-1 text-[14px] font-medium text-[var(--text)] focus:outline-none cursor-pointer"
+                    >
+                      {RoleSchema.options.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <Link href="/login" className="ops-btn ops-btn-primary h-10 whitespace-nowrap">
+                    <LogIn className="h-4 w-4 shrink-0" />
+                    <span>{t("shell.signIn")}</span>
+                  </Link>
+                </div>
+              )}
 
               {/* Global Kill Switch */}
               {!confirmKill ? (
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
+                    setKillError(null);
                     if (killSwitchActive) {
-                      toggleKillSwitch();
+                      const err = await toggleKillSwitch();
+                      if (err) setKillError(err);
                     } else {
                       setConfirmKill(true);
                     }
@@ -311,8 +350,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </span>
                   <button
                     type="button"
-                    onClick={() => {
-                      toggleKillSwitch();
+                    onClick={async () => {
+                      setKillError(null);
+                      const err = await toggleKillSwitch();
+                      if (err) setKillError(err);
                       setConfirmKill(false);
                     }}
                     className="rounded-[8px] border border-[var(--danger)] bg-[var(--danger-bg)] px-2.5 py-1 text-[12.5px] font-semibold text-[var(--danger)] hover:bg-[var(--danger-hover)] whitespace-nowrap"
@@ -331,6 +372,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </header>
         </div>
+
+        {killError && (
+          <div className="px-8 pt-3 max-w-[1440px] w-full mx-auto">
+            <div className="ops-glass rounded-[12px] border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-2.5 flex items-center justify-between gap-3 text-[13.5px] text-[var(--danger)]">
+              <span>{killError}</span>
+              <button type="button" onClick={() => setKillError(null)} className="text-[12.5px] underline">
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Global Kill Switch Banner */}
         {killSwitchActive && (

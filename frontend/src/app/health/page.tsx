@@ -1,14 +1,59 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { PLATFORM_HEALTH_FIXTURE } from "@/lib/mock-data";
 import { useI18n } from "@/i18n";
+import { useOps } from "@/lib/ops-context";
+import {
+  getPlatformAlertsRequest,
+  getPlatformHealthRequest,
+  getReadyzRequest,
+} from "@/lib/api-client";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 
 export default function PlatformHealthPage() {
+  const { user } = useOps();
   const [instances, setInstances] = useState(PLATFORM_HEALTH_FIXTURE.apiInstances);
+  const [liveHealth, setLiveHealth] = useState<Record<string, unknown> | null>(null);
+  const [liveReady, setLiveReady] = useState<Record<string, unknown> | null>(null);
+  const [liveAlerts, setLiveAlerts] = useState<
+    { id: string; name: string; condition: string; state: string }[]
+  >(PLATFORM_HEALTH_FIXTURE.alerts14B);
   const { t } = useI18n();
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [ph, rz] = await Promise.all([
+          getPlatformHealthRequest(),
+          getReadyzRequest().catch(() => null),
+        ]);
+        if (!active) return;
+        setLiveHealth(ph);
+        if (rz) setLiveReady(rz);
+        if (user) {
+          const al = await getPlatformAlertsRequest().catch(() => null);
+          if (active && al && Array.isArray(al.alerts)) {
+            setLiveAlerts(
+              (al.alerts as Record<string, unknown>[]).map((a) => ({
+                id: String(a.alert_id || a.title),
+                name: String(a.title || a.alert_id),
+                condition: String(a.detail || ""),
+                state: a.firing ? ("firing" as const) : ("ok" as const),
+              }))
+            );
+          }
+        }
+      } catch {
+        // Keep fixture fallback if backend unreachable
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   const toggleInstance = (id: string) => {
     setInstances((prev) =>
@@ -26,10 +71,20 @@ export default function PlatformHealthPage() {
         <div>
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="page-title">{t("health.title")}</h1>
-            <ProvenanceBadge kind={PLATFORM_HEALTH_FIXTURE.provenance} />
+            <ProvenanceBadge kind={liveHealth ? "measured" : PLATFORM_HEALTH_FIXTURE.provenance} />
           </div>
           <p className="mt-1.5 text-[14px] text-[var(--text-muted)]">
-            {t("health.subtitle")}
+            {liveHealth
+              ? `Live backend ${String(liveHealth.instance_id || "api-local")} (${String(
+                  liveReady?.status || "ok"
+                )}) · PostgreSQL=${
+                  (liveHealth.postgresql as Record<string, unknown> | undefined)?.ok
+                    ? "connected"
+                    : "error"
+                } · reasoning=${String(
+                  (liveHealth.adapters as Record<string, unknown> | undefined)?.reasoning || "llm"
+                )} · outbox_pending=${String(liveHealth.outbox_pending ?? 0)}`
+              : t("health.subtitle")}
           </p>
         </div>
       </div>
@@ -100,7 +155,7 @@ export default function PlatformHealthPage() {
                   queue depth: {PLATFORM_HEALTH_FIXTURE.worker.queueDepth}
                 </td>
                 <td className="px-4 text-right text-[14px] text-[var(--text-muted)] whitespace-nowrap">
-                  outbox pending: {PLATFORM_HEALTH_FIXTURE.outbox.pending}
+                  outbox pending: {liveHealth ? String(liveHealth.outbox_pending ?? 0) : PLATFORM_HEALTH_FIXTURE.outbox.pending}
                 </td>
                 <td className="px-4 text-right text-[13.5px] text-[var(--text-muted)] whitespace-nowrap">
                   {t("health.asyncWorker")}
@@ -138,7 +193,7 @@ export default function PlatformHealthPage() {
         <section className="space-y-3">
           <h2 className="section-title">{t("health.alertsTitle")}</h2>
           <div className="ops-glass rounded-[16px] divide-y divide-[var(--border)] overflow-hidden">
-            {PLATFORM_HEALTH_FIXTURE.alerts14B.map((a) => (
+            {liveAlerts.map((a) => (
               <div
                 key={a.id}
                 className="px-5 py-3.5 flex items-center justify-between gap-3"

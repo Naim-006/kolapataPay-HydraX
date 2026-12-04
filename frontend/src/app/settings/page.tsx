@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useState } from "react";
-import { Download } from "lucide-react";
+import { Download, Save } from "lucide-react";
 import { useOps } from "@/lib/ops-context";
 import { useTheme, type ThemePreference } from "@/lib/theme-context";
 import { useI18n, type Language } from "@/i18n";
+import { ApiError, updateAutonomyRequest, updateBudgetsRequest } from "@/lib/api-client";
 import type { AutonomyLevel } from "@/lib/schemas";
 import { cn } from "@/lib/utils";
 import { ProvenanceBadge } from "@/components/shared/provenance-badge";
@@ -23,10 +24,39 @@ const LANG_OPTIONS: { value: Language; label: string }[] = [
 ];
 
 export default function SettingsPolicyPage() {
-  const { policy, setPolicy } = useOps();
+  const { user, policy, setPolicy } = useOps();
   const { theme, setTheme } = useTheme();
   const { lang, setLang, t } = useI18n();
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [saveErr, setSaveErr] = useState<string | null>(null);
+  const canManagePolicy =
+    !user || Boolean(user.permissions?.includes("agent:autonomy_manage"));
+
+  const handleSaveBackend = async () => {
+    setSavedMsg(null);
+    setSaveErr(null);
+    if (!user) {
+      setSaveErr("Sign in at Operator Sign In (/login) to persist policy updates to backend.");
+      return;
+    }
+    try {
+      await Promise.all([
+        updateAutonomyRequest({ autonomy_level: policy.defaultAutonomy }),
+        updateBudgetsRequest({
+          max_agent_steps: policy.maxAgentSteps,
+          max_tool_calls: policy.maxToolCalls,
+          max_actions_per_hour: policy.maxActionsPerHour,
+        }),
+      ]);
+      setSavedMsg("Saved autonomy & agent budgets to live backend policy.");
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setSaveErr(`${err.code}: ${err.message}`);
+      } else {
+        setSaveErr("Failed to save policy to backend.");
+      }
+    }
+  };
 
   const handleExport = () => {
     const blob = new Blob([JSON.stringify(policy, null, 2)], {
@@ -73,11 +103,33 @@ export default function SettingsPolicyPage() {
           </p>
         </div>
 
-        <button type="button" onClick={handleExport} className="ops-btn">
-          <Download className="h-4 w-4" />
-          {t("settings.exportJson")}
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={!canManagePolicy}
+            title={
+              !canManagePolicy
+                ? "Requires Platform Engineer or Engineering Manager role"
+                : t("settings.savePolicy")
+            }
+            onClick={handleSaveBackend}
+            className="ops-btn ops-btn-primary disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <Save className="h-4 w-4" />
+            {t("settings.savePolicy")}
+          </button>
+          <button type="button" onClick={handleExport} className="ops-btn">
+            <Download className="h-4 w-4" />
+            {t("settings.exportJson")}
+          </button>
+        </div>
       </div>
+
+      {saveErr && (
+        <div role="alert" className="ops-glass rounded-[12px] border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-2.5 text-[14px] text-[var(--danger)]">
+          {saveErr}
+        </div>
+      )}
 
       {savedMsg && (
         <div className="ops-glass rounded-[12px] border-[var(--ok-border)] bg-[var(--ok-bg)] px-4 py-2.5 text-[14px] text-[var(--ok)]">

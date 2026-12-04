@@ -1,19 +1,36 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
+  Bot,
   CheckCircle2,
   XCircle,
   ShieldCheck,
   Terminal,
   Edit3,
   CopyCheck,
+  FileText,
   Lock,
 } from "lucide-react";
 import { useOps } from "@/lib/ops-context";
 import { useI18n } from "@/i18n";
+import {
+  ApiError,
+  approveActionRequest,
+  closeIncidentRequest,
+  decideAttributionRequest,
+  executeActionRequest,
+  generatePirRequest,
+  getIncidentDetailRequest,
+  getTrajectoryRequest,
+  mapBackendIncidentToUi,
+  mapTrajectorySteps,
+  runAgentRequest,
+  updateAutonomyRequest,
+  verifyRecoveryRequest,
+} from "@/lib/api-client";
 import type { I18nKey } from "@/i18n/en";
 import type { AutonomyLevel, Incident, ViewMode } from "@/lib/schemas";
 import { cn } from "@/lib/utils";
@@ -47,7 +64,7 @@ const TABS: { id: TabId; labelKey: I18nKey }[] = [
 export default function IncidentWorkspacePage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const { incidents, setIncidents, role, killSwitchActive, degradedReason } = useOps();
+  const { user, incidents, setIncidents, upsertIncident, role, killSwitchActive, degradedReason } = useOps();
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<TabId>("attribution");
   const [viewState, setViewState] = useState<ViewMode>("ready");
@@ -56,6 +73,41 @@ export default function IncidentWorkspacePage() {
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [editingActionId, setEditingActionId] = useState<string | null>(null);
   const [editedActionTitle, setEditedActionTitle] = useState("");
+  const [busyOp, setBusyOp] = useState(false);
+
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    String(params.id || "")
+  );
+
+  const syncLiveIncident = useCallback(async () => {
+    if (!user || !isUuid) return;
+    const [detail, trajRes] = await Promise.all([
+      getIncidentDetailRequest(params.id),
+      getTrajectoryRequest(params.id).catch(() => ({ steps: [] })),
+    ]);
+    const rawSteps = Array.isArray(trajRes.steps)
+      ? (trajRes.steps as Record<string, unknown>[])
+      : [];
+    const mapped = mapBackendIncidentToUi(detail, mapTrajectorySteps(rawSteps));
+    upsertIncident(mapped);
+  }, [isUuid, params.id, upsertIncident, user]);
+
+  useEffect(() => {
+    if (!user || !isUuid) return;
+    let active = true;
+    (async () => {
+      try {
+        await syncLiveIncident();
+      } catch (err) {
+        if (active && err instanceof ApiError) {
+          setActionFeedback(`${err.code}: ${err.message}`);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [isUuid, syncLiveIncident, user]);
 
   const incident = incidents.find((i) => i.id === params.id);
 
@@ -96,9 +148,22 @@ export default function IncidentWorkspacePage() {
     ],
   });
 
-  const handleAutonomyChange = (level: AutonomyLevel) => {
+  const handleAutonomyChange = async (level: AutonomyLevel) => {
     if (killSwitchActive && level !== "L0") {
       setActionFeedback("Refused: Global Kill Switch is active; autonomy locked to L0.");
+      return;
+    }
+    if (user && isUuid) {
+      setBusyOp(true);
+      try {
+        await updateAutonomyRequest({ incident_id: incident.id, autonomy_level: level });
+        await syncLiveIncident();
+        setActionFeedback(`PostgreSQL autonomy updated to ${level}.`);
+      } catch (err) {
+        if (err instanceof ApiError) setActionFeedback(`${err.code}: ${err.message}`);
+      } finally {
+        setBusyOp(false);
+      }
       return;
     }
     updateCurrentIncident((inc) =>
@@ -112,11 +177,59 @@ export default function IncidentWorkspacePage() {
     setActionFeedback(`Autonomy updated to ${level} (recorded in audit trail).`);
   };
 
-  const handleApproveAction = (actionId: string) => {
+  const handleRunAgent = async (mode: "llm" | "rules" | "fault" = "llm") => {
+    if (!user || !isUuid) {
+      setActionFeedback("Sign in and select a live PostgreSQL incident from Scenario Runner to execute the Gemini agent.");
+      return;
+    }
+    setBusyOp(true);
+    try {
+      const res = await runAgentRequest(incident.id, { reasoning_mode: mode });
+      await syncLiveIncident();
+      setActiveTab("trajectory");
+      setActionFeedback(
+        `Agent run ${String(res.status || "DONE")} via ${String(res.adapter_name || mode)} (${String(res.total_steps ?? 0)} steps, degraded=${String(res.degraded_mode ?? false)}).`
+      );
+    } catch (err) {
+      if (err instanceof ApiError) setActionFeedback(`${err.code}: ${err.message}`);
+    } finally {
+      setBusyOp(false);
+    }
+  };
+
+  const handleApproveAction = async (actionId: string) => {
     if (killSwitchActive || degradedReason) {
       setActionFeedback(
         "Execution disabled: Global Kill Switch or Degraded Mode is active."
       );
+      return;
+    }
+    const act = incident.plan.find((a) => a.id === actionId);
+    if (user && isUuid && act) {
+      setBusyOp(true);
+      try {
+        await approveActionRequest(incident.id, {
+          action_id: actionId,
+          decision: "approve",
+          reason: `Approved via console by ${user.display_name}`,
+        });
+        const execRes = await executeActionRequest(incident.id, {
+          action_id: actionId,
+          idempotency_key: act.idempotencyKey,
+          dry_run: false,
+        });
+        await syncLiveIncident();
+        setActionFeedback(
+          `Approved & executed (${String(execRes.incident_status || "VERIFYING")}).`
+        );
+      } catch (err) {
+        await syncLiveIncident().catch(() => {});
+        if (err instanceof ApiError) {
+          setActionFeedback(`${err.status} ${err.code}: ${err.message}${err.detail ? ` — ${err.detail}` : ""}`);
+        }
+      } finally {
+        setBusyOp(false);
+      }
       return;
     }
     updateCurrentIncident((inc) => {
@@ -148,9 +261,30 @@ export default function IncidentWorkspacePage() {
     setActionFeedback(`Action ${actionId} approved and executed. Incident moved to VERIFYING.`);
   };
 
-  const handleReplayAction = (actionId: string) => {
+  const handleReplayAction = async (actionId: string) => {
     const act = incident.plan.find((a) => a.id === actionId);
     if (!act) return;
+    if (user && isUuid) {
+      setBusyOp(true);
+      try {
+        const res = await executeActionRequest(incident.id, {
+          action_id: actionId,
+          idempotency_key: act.idempotencyKey,
+          dry_run: false,
+        });
+        await syncLiveIncident();
+        setActionFeedback(
+          `Replay check HTTP 200 (replayed=${String(Boolean(res.replayed))}) for idempotency_key="${act.idempotencyKey}".`
+        );
+      } catch (err) {
+        if (err instanceof ApiError) {
+          setActionFeedback(`${err.status} ${err.code}: ${err.message}`);
+        }
+      } finally {
+        setBusyOp(false);
+      }
+      return;
+    }
     if (act.executionState !== "executed" && act.executionState !== "replayed_suppressed") {
       setActionFeedback("Action has not been executed yet; cannot test replay suppression.");
       return;
@@ -172,7 +306,24 @@ export default function IncidentWorkspacePage() {
     );
   };
 
-  const handleRejectAction = (actionId: string) => {
+  const handleRejectAction = async (actionId: string) => {
+    if (user && isUuid) {
+      setBusyOp(true);
+      try {
+        await approveActionRequest(incident.id, {
+          action_id: actionId,
+          decision: "reject",
+          reason: `Rejected via console by ${user.display_name}`,
+        });
+        await syncLiveIncident();
+        setActionFeedback(`Action ${actionId.slice(0, 8)} rejected in PostgreSQL.`);
+      } catch (err) {
+        if (err instanceof ApiError) setActionFeedback(`${err.status} ${err.code}: ${err.message}`);
+      } finally {
+        setBusyOp(false);
+      }
+      return;
+    }
     updateCurrentIncident((inc) =>
       appendAudit(
         {
@@ -208,7 +359,26 @@ export default function IncidentWorkspacePage() {
     setActionFeedback(`Edited ${actionId} and stored correction for Learning.`);
   };
 
-  const handleSimulateSymptomRecovered = () => {
+  const handleSimulateSymptomRecovered = async () => {
+    if (user && isUuid) {
+      setBusyOp(true);
+      try {
+        const res = await verifyRecoveryRequest(incident.id, {
+          post_action_error_rate: 0.0001,
+          post_action_retry_ratio: 0.0,
+          hold_elapsed_seconds: 180,
+        });
+        await syncLiveIncident();
+        setActionFeedback(
+          `Verification recorded in PostgreSQL: symptom_resolved=${String(res.symptom_resolved)}. Ready for closure.`
+        );
+      } catch (err) {
+        if (err instanceof ApiError) setActionFeedback(`${err.status} ${err.code}: ${err.message}`);
+      } finally {
+        setBusyOp(false);
+      }
+      return;
+    }
     updateCurrentIncident((inc) =>
       appendAudit(
         {
@@ -228,7 +398,24 @@ export default function IncidentWorkspacePage() {
     setActionFeedback("Recovery verified (cause_removed + symptom_resolved). Human closure unlocked.");
   };
 
-  const handleCloseIncident = () => {
+  const handleCloseIncident = async () => {
+    if (user && isUuid) {
+      setBusyOp(true);
+      try {
+        const res = await closeIncidentRequest(incident.id, {
+          summary: `Verified recovery closed via console by ${user.display_name}`,
+        });
+        await syncLiveIncident();
+        setActionFeedback(`PostgreSQL Incident closed (${String(res.status || "RESOLVED")}).`);
+      } catch (err) {
+        if (err instanceof ApiError) {
+          setActionFeedback(`${err.status} ${err.code}: ${err.message}${err.detail ? ` — ${err.detail}` : ""}`);
+        }
+      } finally {
+        setBusyOp(false);
+      }
+      return;
+    }
     if (!incident.verification.symptomResolved || incident.status !== "VERIFYING") {
       updateCurrentIncident((inc) =>
         appendAudit(
@@ -252,6 +439,23 @@ export default function IncidentWorkspacePage() {
     setActionFeedback("Incident closed (RESOLVED) with recorded budget consumption.");
   };
 
+  const handleGeneratePir = async () => {
+    if (!user || !isUuid) {
+      setActionFeedback("Sign in on a live PostgreSQL incident to generate a persisted PIR.");
+      return;
+    }
+    setBusyOp(true);
+    try {
+      const pir = await generatePirRequest(incident.id);
+      await syncLiveIncident();
+      setActionFeedback(`PIR persisted (${String(pir.id || "generated")}). View on Learning page.`);
+    } catch (err) {
+      if (err instanceof ApiError) setActionFeedback(`${err.status} ${err.code}: ${err.message}`);
+    } finally {
+      setBusyOp(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Breadcrumb & Header */}
@@ -265,15 +469,36 @@ export default function IncidentWorkspacePage() {
               {t("nav.overview")}
             </Link>
             <span>/</span>
-            <span className="font-mono text-[14.5px] font-medium text-[var(--text)]">
-              {incident.id}
+            <span
+              title={incident.id}
+              className="font-mono text-[14.5px] font-medium text-[var(--text)]"
+            >
+              {incident.id.length > 14 ? incident.id.slice(0, 8) : incident.id}
             </span>
             <span className="text-[13px] text-[var(--text-muted)]">
               (Scenario {incident.scenarioCode})
             </span>
           </nav>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              disabled={busyOp}
+              onClick={() => handleRunAgent("llm")}
+              className="ops-btn ops-btn-primary h-10"
+            >
+              <Bot className="h-4 w-4" />
+              {busyOp ? "..." : t("inc.runGemini")}
+            </button>
+            <button
+              type="button"
+              disabled={busyOp}
+              onClick={handleGeneratePir}
+              className="ops-btn h-10"
+            >
+              <FileText className="h-4 w-4" />
+              {t("inc.generatePir")}
+            </button>
             <div className="h-10 flex items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] px-3">
               <span className="micro-label whitespace-nowrap">{t("inc.state")}</span>
               <select
@@ -485,8 +710,28 @@ export default function IncidentWorkspacePage() {
                     />
                     <button
                       type="button"
-                      onClick={() => {
+                      disabled={busyOp}
+                      onClick={async () => {
                         if (!attrOverrideNote.trim()) return;
+                        if (user && isUuid) {
+                          setBusyOp(true);
+                          try {
+                            await decideAttributionRequest(incident.id, {
+                              action: "correct",
+                              reason: attrOverrideNote.trim(),
+                              corrected_claim: { summary: attrOverrideNote.trim() },
+                            });
+                            await syncLiveIncident();
+                            setEditingAttr(false);
+                            setAttrOverrideNote("");
+                            setActionFeedback("Attribution correction saved to PostgreSQL Learning store.");
+                          } catch (err) {
+                            if (err instanceof ApiError) setActionFeedback(`${err.status} ${err.code}: ${err.message}`);
+                          } finally {
+                            setBusyOp(false);
+                          }
+                          return;
+                        }
                         updateCurrentIncident((inc) =>
                           appendAudit(
                             {
@@ -652,11 +897,14 @@ export default function IncidentWorkspacePage() {
               ) : (
                 incident.plan.map((act) => (
                   <div key={act.id} className="ops-card space-y-4">
-                    <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
                       <div className="space-y-2 min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-[14.5px] font-semibold text-[var(--text)]">
-                            {act.id}
+                          <span
+                            title={act.id}
+                            className="font-mono text-[14.5px] font-semibold text-[var(--text)]"
+                          >
+                            {act.id.length > 14 ? act.id.slice(0, 8) : act.id}
                           </span>
                           <span className="ops-chip ops-chip-neutral font-mono">
                             ladder: {act.ladderLevel}

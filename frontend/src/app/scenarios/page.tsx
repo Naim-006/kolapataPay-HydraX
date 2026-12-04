@@ -1,9 +1,19 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { Play } from "lucide-react";
 import { useOps } from "@/lib/ops-context";
 import { useI18n } from "@/i18n";
+import {
+  ApiError,
+  getTrajectoryRequest,
+  mapBackendIncidentToUi,
+  mapTrajectorySteps,
+  recomputeSloRequest,
+  runAgentRequest,
+  runScenarioRequest,
+} from "@/lib/api-client";
 import { SCENARIOS_CATALOG } from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
 import { ProvenanceBadge } from "@/components/shared/provenance-badge";
@@ -20,7 +30,7 @@ const REASONING_LABELS: Record<"llm" | "rules" | "fault", string> = {
 };
 
 export default function ScenarioRunnerPage() {
-  const { services, setServices, dataMode, setDataMode, setDegradedReason } = useOps();
+  const { user, services, setServices, dataMode, setDataMode, setDegradedReason, upsertIncident } = useOps();
   const { t } = useI18n();
   const [selectedCode, setSelectedCode] = useState("A");
   const [telemetryAdapter, setTelemetryAdapter] = useState<"fixture" | "live_otel">("fixture");
@@ -28,15 +38,53 @@ export default function ScenarioRunnerPage() {
     "llm"
   );
   const [sloObjective, setSloObjective] = useState<number>(99.9);
+  const [runningCode, setRunningCode] = useState<string | null>(null);
+  const [createdIncidentId, setCreatedIncidentId] = useState<string | null>(null);
   const [runLog, setRunLog] = useState<string | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
 
   const paymentsSvc = services.find((s) => s.id === "payments-api");
   const errorAllowance = Math.max(0.0001, (100 - sloObjective) / 100);
   const observedErr = (paymentsSvc?.userVisibleErrorRate ?? 14.2) / 100;
   const computedBurn5m = observedErr / errorAllowance;
 
-  const handleRunScenario = (code: string) => {
+  const handleObjectiveChange = async (val: number) => {
+    setSloObjective(val);
+    setRunError(null);
+    if (!user) return;
+    try {
+      const res = await recomputeSloRequest({
+        service: "payments-api",
+        objective: val / 100,
+      });
+      const shortBurn = Number(res.burn_rate_short ?? computedBurn5m);
+      const longBurn = Number(res.burn_rate_long ?? shortBurn * (5 / 60));
+      setServices((prev) =>
+        prev.map((s) =>
+          s.id === "payments-api"
+            ? {
+                ...s,
+                objective: val,
+                burnRate5m: Number(shortBurn.toFixed(1)),
+                burnRate1h: Number(longBurn.toFixed(1)),
+              }
+            : s
+        )
+      );
+      setRunLog(
+        `PostgreSQL SLO recompute: payments-api objective=${val}% -> 5m burn=${shortBurn.toFixed(1)}x (without re-ingesting)`
+      );
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setRunError(`${err.code}: ${err.message}`);
+      }
+    }
+  };
+
+  const handleRunScenario = async (code: string) => {
     setSelectedCode(code);
+    setRunError(null);
+    setCreatedIncidentId(null);
     setDataMode(telemetryAdapter === "fixture" ? "fixture" : "live");
     if (reasoningAdapter === "fault") {
       setDegradedReason("Fault adapter active (fixtures/agentic/llm-faults.json) — guardrails & rules fallback engaged");
@@ -44,23 +92,64 @@ export default function ScenarioRunnerPage() {
       setDegradedReason(null);
     }
 
-    setServices((prev) =>
-      prev.map((s) =>
-        s.id === "payments-api"
-          ? {
-              ...s,
-              objective: sloObjective,
-              burnRate5m: Number(computedBurn5m.toFixed(1)),
-              burnRate1h: Number((computedBurn5m * (5 / 60)).toFixed(1)),
-            }
-          : s
-      )
-    );
-
     const sc = SCENARIOS_CATALOG.find((x) => x.code === code);
-    setRunLog(
-      `Executed Scenario ${code} (${sc?.title}) · telemetry=${telemetryAdapter} · reasoning=${reasoningAdapter} · SLO=${sloObjective}% -> 5m burn=${computedBurn5m.toFixed(1)}x`
-    );
+    if (!user) {
+      setServices((prev) =>
+        prev.map((s) =>
+          s.id === "payments-api"
+            ? {
+                ...s,
+                objective: sloObjective,
+                burnRate5m: Number(computedBurn5m.toFixed(1)),
+                burnRate1h: Number((computedBurn5m * (5 / 60)).toFixed(1)),
+              }
+            : s
+        )
+      );
+      setRunLog(
+        `Preview mode Scenario ${code} (${sc?.title}). Sign in at Operator Sign In to persist in PostgreSQL and run Gemini AI.`
+      );
+      return;
+    }
+
+    setRunningCode(code);
+    try {
+      const createdRaw = await runScenarioRequest(code, { corrected: true });
+      const incId = String(createdRaw.id);
+      let agentStatus = "skipped";
+      let trajSteps: ReturnType<typeof mapTrajectorySteps> = [];
+      try {
+        const ag = await runAgentRequest(incId, {
+          reasoning_mode: reasoningAdapter,
+          fault_id: reasoningAdapter === "fault" ? "LLM-F1" : null,
+        });
+        agentStatus = `${String(ag.status || "DONE")} (${String(ag.adapter_name || reasoningAdapter)})`;
+        const tr = await getTrajectoryRequest(incId);
+        const rawSteps = Array.isArray(tr.steps)
+          ? (tr.steps as Record<string, unknown>[])
+          : [];
+        trajSteps = mapTrajectorySteps(rawSteps);
+      } catch (agErr) {
+        if (agErr instanceof ApiError) {
+          agentStatus = `agent error ${agErr.code}`;
+        }
+      }
+      const mapped = mapBackendIncidentToUi(createdRaw, trajSteps);
+      upsertIncident(mapped);
+      setCreatedIncidentId(incId);
+      setDataMode("live");
+      setRunLog(
+        `PostgreSQL Incident ${incId.slice(0, 8)} created for Scenario ${code} (${sc?.title}) · agent=${agentStatus}`
+      );
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setRunError(`${err.code}: ${err.message}${err.detail ? ` — ${err.detail}` : ""}`);
+      } else {
+        setRunError("Backend request failed. Check uvicorn on http://localhost:8000.");
+      }
+    } finally {
+      setRunningCode(null);
+    }
   };
 
   return (
@@ -133,7 +222,7 @@ export default function ScenarioRunnerPage() {
                 <button
                   key={val}
                   type="button"
-                  onClick={() => setSloObjective(val)}
+                  onClick={() => handleObjectiveChange(val)}
                   className={cn(
                     "rounded-[8px] px-3 py-1.5 text-[13.5px] font-medium tabular-nums border transition-colors",
                     sloObjective === val
@@ -156,9 +245,24 @@ export default function ScenarioRunnerPage() {
         </div>
       </div>
 
+      {runError && (
+        <div role="alert" className="ops-glass rounded-[12px] border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-[13.5px] text-[var(--danger)]">
+          {runError}
+        </div>
+      )}
+
       {runLog && (
-        <div className="ops-glass rounded-[12px] border-[var(--accent-border)] bg-[var(--accent-bg)] px-4 py-3 font-mono text-[13.5px] text-[var(--accent)]">
-          {runLog}
+        <div className="ops-glass rounded-[12px] border-[var(--accent-border)] bg-[var(--accent-bg)] px-4 py-3 font-mono text-[13.5px] text-[var(--accent)] flex flex-wrap items-center justify-between gap-3">
+          <span>{runLog}</span>
+          {createdIncidentId ? (
+            <Link href={`/incidents/${createdIncidentId}`} className="ops-btn ops-btn-primary h-8 px-3 text-[12.5px]">
+              {t("scenarios.openIncident")}
+            </Link>
+          ) : !user ? (
+            <Link href="/login" className="ops-btn ops-btn-primary h-8 px-3 text-[12.5px]">
+              {t("shell.signIn")}
+            </Link>
+          ) : null}
         </div>
       )}
 
@@ -234,11 +338,12 @@ export default function ScenarioRunnerPage() {
                     <td className="px-4 text-right whitespace-nowrap">
                       <button
                         type="button"
+                        disabled={runningCode === sc.code}
                         onClick={() => handleRunScenario(sc.code)}
                         className="ops-btn h-9 min-h-[36px] px-3 text-[13px]"
                       >
                         <Play className="h-3.5 w-3.5 text-[var(--accent)]" />
-                        {t("scenarios.replay")}
+                        {runningCode === sc.code ? "Running..." : t("scenarios.replay")}
                       </button>
                     </td>
                   </tr>

@@ -231,6 +231,31 @@ export const en = {
   "settings.maxToolCalls": "Max Tool Calls",
   "settings.actionsPerHr": "Actions / Hr",
   "settings.exclusionsLabel": "Configurable SLI Exclusion Rules",
+  "settings.savePolicy": "Save Policy",
+  "scenarios.openIncident": "Open Incident",
+  "inc.runGemini": "Run Gemini AI",
+  "inc.generatePir": "Generate PIR",
+
+  // Auth / Login / Signup
+  "nav.auth": "Operator Sign In",
+  "shell.signedInAs": "Signed in",
+  "shell.signOut": "Sign out",
+  "shell.signIn": "Sign In / Sign Up",
+  "auth.title": "CHA-BAGAN OPS Operator Access",
+  "auth.subtitle":
+    "Authenticate with Argon2id + HttpOnly JWT cookies to run live PostgreSQL scenarios, trigger Gemini AI investigations, and approve remediations.",
+  "auth.tabSignIn": "Sign In",
+  "auth.tabSignUp": "Create Account",
+  "auth.email": "Work Email",
+  "auth.displayName": "Full Name",
+  "auth.password": "Password",
+  "auth.confirmPassword": "Confirm Password",
+  "auth.role": "Operator Role",
+  "auth.submitSignIn": "Sign In to Console",
+  "auth.submitSignUp": "Create Account & Sign In",
+  "auth.quickDemoTitle": "Seeded RBAC Demo Accounts (1-Click Sign In)",
+  "auth.quickDemoNote":
+    "Backend RBAC enforces permissions per role — try Service Owner to see HTTP 403 refusal on writes.",
 } as const;
 
 export type I18nKey = keyof typeof en;
