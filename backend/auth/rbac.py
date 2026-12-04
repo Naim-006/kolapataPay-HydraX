@@ -64,6 +64,23 @@ PERMISSION_MATRIX: dict[Role, frozenset[str]] = {
 }
 
 
+def normalize_role(value: str | Role) -> Role:
+    """Resolve canonical role names and frontend display aliases cleanly."""
+    if isinstance(value, Role):
+        return value
+    aliases = {
+        "SRE On-Call": Role.SRE_ON_CALL,
+        "Platform Engineer": Role.PLATFORM_ENGINEER,
+        "Platform Engineer (Mesh/GitOps)": Role.PLATFORM_ENGINEER,
+        "Service Owner": Role.SERVICE_OWNER,
+        "Eng Manager": Role.ENGINEERING_MANAGER,
+        "Engineering Manager": Role.ENGINEERING_MANAGER,
+    }
+    if value in aliases:
+        return aliases[value]
+    raise ForbiddenDomainError(f"Unknown role '{value}'.", "Provide a valid RBAC role.")
+
+
 def has_permission(role: Role, permission: str) -> bool:
     return permission in PERMISSION_MATRIX.get(role, frozenset())
 
