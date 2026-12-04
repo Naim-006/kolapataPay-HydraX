@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { Inter, JetBrains_Mono, Noto_Sans_Bengali } from "next/font/google";
+import { Inter, JetBrains_Mono, Newsreader, Noto_Sans_Bengali } from "next/font/google";
 import "./globals.css";
 import { OpsProvider } from "@/lib/ops-context";
 import { ThemeProvider } from "@/lib/theme-context";
@@ -28,6 +28,13 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+const newsreader = Newsreader({
+  variable: "--font-serif",
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  display: "swap",
+});
+
 export const metadata: Metadata = {
   title: "CHA-BAGAN OPS AI · Kolapata Pay",
   description:
@@ -46,7 +53,7 @@ export default function RootLayout({
       lang="en"
       data-theme="dark"
       suppressHydrationWarning
-      className={`${inter.variable} ${notoSansBengali.variable} ${jetbrainsMono.variable} h-full`}
+      className={`${inter.variable} ${notoSansBengali.variable} ${jetbrainsMono.variable} ${newsreader.variable} h-full`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: PRE_PAINT_INIT }} />
