@@ -29,48 +29,13 @@ import { MeshWorkflowCard } from "./MeshWorkflowCard";
 type ShowcaseTab = "mesh" | "safety" | "agent";
 
 const PIPELINE_STAGES = [
-  {
-    step: "01",
-    title: "Spot real problems",
-    techName: "Detect & Filter",
-    desc: "Ignores test traffic and harmless noise, so only issues that truly hurt customers raise an alarm.",
-  },
-  {
-    step: "02",
-    title: "Look at the evidence",
-    techName: "Observe",
-    desc: "Reads the system's metrics, logs and request traces, like a doctor checking vitals.",
-  },
-  {
-    step: "03",
-    title: "Connect the dots",
-    techName: "Correlate",
-    desc: "Matches the symptoms with recent changes, such as a new software release.",
-  },
-  {
-    step: "04",
-    title: "Find the likely cause",
-    techName: "Attribute",
-    desc: "AI suggests the cause and must point to real evidence for every claim.",
-  },
-  {
-    step: "05",
-    title: "Safety checklist",
-    techName: "8-Guard Gate",
-    desc: "Before any fix, 8 checks must pass, like a pilot's pre-flight list.",
-  },
-  {
-    step: "06",
-    title: "Apply the fix",
-    techName: "Remediate",
-    desc: "Rolls back the faulty change safely, with an undo plan ready.",
-  },
-  {
-    step: "07",
-    title: "Confirm and learn",
-    techName: "Verify & PIR",
-    desc: "Checks that the cause is gone AND customers are fine, then writes a short report so it doesn't happen again.",
-  },
+  { step: "01", title: "Spot real problems" },
+  { step: "02", title: "Look at the evidence" },
+  { step: "03", title: "Connect the dots" },
+  { step: "04", title: "Find the likely cause" },
+  { step: "05", title: "Safety checklist" },
+  { step: "06", title: "Apply the fix" },
+  { step: "07", title: "Confirm and learn" },
 ];
 
 const SAFETY_GUARDS = [
@@ -158,16 +123,6 @@ export function IntroPage() {
                 />
               </div>
 
-              <HeroHeadline
-                text="When something goes wrong in Kolapata Pay, CHA-BAGAN OPS AI spots it, finds the real cause, fixes it safely, and checks that customers are no longer affected."
-                as="p"
-                pointerRef={pointerRef}
-                reducedMotion={reducedMotion}
-                radius={85}
-                maxLift={2}
-                className="text-[15.5px] sm:text-[16.5px] leading-[1.68] text-[#9eb1a7] max-w-[49ch] font-normal"
-              />
-
               <motion.div
                 className="flex flex-wrap items-center gap-3.5 pt-2"
                 initial={reducedMotion ? false : { opacity: 0, y: 12 }}
@@ -211,18 +166,15 @@ export function IntroPage() {
           <section id="architecture" className="scroll-mt-20 space-y-8">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               {[
-                { val: "99.9%", label: "Uptime goal", tech: "Technical name: Edge SLO" },
-                { val: "8 Checks", label: "8 safety checks before any fix", tech: "Technical name: Safety Chain (8 Guards)" },
-                { val: "5 Layers", label: "5 layers keeping the AI in check", tech: "Technical name: AI Guardrails" },
+                { val: "99.9%", label: "Uptime goal" },
+                { val: "8 Checks", label: "Safety checks before any fix" },
+                { val: "5 Layers", label: "Layers keeping the AI in check" },
               ].map((stat) => (
                 <div
                   key={stat.label}
                   className="rounded-2xl border border-[#d4a24f]/20 bg-[#101e19]/75 backdrop-blur-md px-6 py-4 flex items-center justify-between gap-3"
                 >
-                  <div>
-                    <div className="text-[13px] text-[#f5f2eb] font-medium">{stat.label}</div>
-                    <div className="text-[10.5px] font-mono text-[#768c81] mt-0.5">{stat.tech}</div>
-                  </div>
+                  <div className="text-[13px] text-[#f5f2eb] font-medium">{stat.label}</div>
                   <div className="text-[21px] font-bold font-mono text-[#e9cfa0] shrink-0">{stat.val}</div>
                 </div>
               ))}
@@ -405,29 +357,19 @@ export function IntroPage() {
 
           {/* 7-Stage Reliability Pipeline */}
           <section id="pipeline" className="scroll-mt-20 space-y-6">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <div className="text-[11.5px] font-mono uppercase tracking-[0.14em] text-[#d4a24f]">
-                  HOW IT WORKS
-                </div>
-                <HeroHeadline
-                  text="From first warning to confirmed fix"
-                  as="h2"
-                  pointerRef={pointerRef}
-                  reducedMotion={reducedMotion}
-                  radius={95}
-                  maxLift={2.5}
-                  className="font-[family-name:var(--font-serif)] text-[28px] sm:text-[32px] font-medium text-[#f5f2eb] mt-1"
-                />
+            <div>
+              <div className="text-[11.5px] font-mono uppercase tracking-[0.14em] text-[#d4a24f]">
+                HOW IT WORKS
               </div>
-              <div className="text-right">
-                <span className="block text-[13px] text-[#c5cfc9]">
-                  Every problem follows the same 10 tracked stages
-                </span>
-                <span className="block text-[11px] font-mono text-[#768c81]">
-                  Technical name: 10-State Incident Lifecycle · Transactional Outbox Worker
-                </span>
-              </div>
+              <HeroHeadline
+                text="From first warning to confirmed fix"
+                as="h2"
+                pointerRef={pointerRef}
+                reducedMotion={reducedMotion}
+                radius={95}
+                maxLift={2.5}
+                className="font-[family-name:var(--font-serif)] text-[28px] sm:text-[32px] font-medium text-[#f5f2eb] mt-1"
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
@@ -442,13 +384,7 @@ export function IntroPage() {
                     </span>
                     <Layers className="h-3.5 w-3.5 text-[#8ca398]" />
                   </div>
-                  <div className="space-y-1.5">
-                    <div className="text-[13.5px] font-semibold text-[#f5f2eb]">{stage.title}</div>
-                    <div className="text-[10.5px] font-mono text-[#768c81]">
-                      Technical: {stage.techName}
-                    </div>
-                    <p className="text-[12px] leading-relaxed text-[#8ca398]">{stage.desc}</p>
-                  </div>
+                  <div className="text-[13.5px] font-semibold text-[#f5f2eb]">{stage.title}</div>
                 </div>
               ))}
             </div>
@@ -473,55 +409,23 @@ export function IntroPage() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {[
-                {
-                  icon: Activity,
-                  title: "Honest health tracking",
-                  techName: "Technical name: Honest SLI & Burn Accounting",
-                  desc: "Counts only problems real customers feel, not test traffic or harmless blips.",
-                },
-                {
-                  icon: Bot,
-                  title: "AI investigator with limits",
-                  techName: "Technical name: Bounded Gemini AI Investigator",
-                  desc: "The AI looks at the evidence, makes a plan, acts, and double-checks, but only with approved tools and always showing proof. If the AI is unavailable, a rule-based backup takes over.",
-                },
-                {
-                  icon: Lock,
-                  title: "5 layers of AI protection",
-                  techName: "Technical name: 5-Layer Code Guardrails",
-                  desc: "Blocks tricked or malicious inputs, enforces strict formats, rejects made-up evidence, and limits how much the AI can do.",
-                },
-                {
-                  icon: ShieldAlert,
-                  title: "Safety checks and emergency stop",
-                  techName: "Technical name: 8-Guard Safety Chain & Kill Switch",
-                  desc: "Won't touch changes a human engineer just made, respects automatic system repairs, limits how much it can change, and one switch instantly puts everything back under manual control.",
-                },
-                {
-                  icon: GitBranch,
-                  title: "Safe, no-duplicate fixes",
-                  techName: "Technical name: Idempotent GitOps & Outbox Worker",
-                  desc: "The same fix is never applied twice, and no step gets lost, even if something crashes midway.",
-                },
-                {
-                  icon: Database,
-                  title: "Proof it's really fixed",
-                  techName: "Technical name: Two-Part Verification & PIR Learning",
-                  desc: "A human can close an incident only after the cause is removed and customers are confirmed healthy. Then a report is written to improve next time.",
-                },
+                { icon: Activity, title: "Honest health tracking" },
+                { icon: Bot, title: "AI investigator with limits" },
+                { icon: Lock, title: "5 layers of AI protection" },
+                { icon: ShieldAlert, title: "Safety checks and emergency stop" },
+                { icon: GitBranch, title: "Safe, no-duplicate fixes" },
+                { icon: Database, title: "Proof it's really fixed" },
               ].map((cap) => {
                 const Icon = cap.icon;
                 return (
                   <div
                     key={cap.title}
-                    className="rounded-2xl border border-white/[0.08] bg-[#101d19]/75 backdrop-blur-md p-6 space-y-2.5 hover:border-[#d4a24f]/35 transition-colors"
+                    className="rounded-2xl border border-white/[0.08] bg-[#101d19]/75 backdrop-blur-md p-5 flex items-center gap-4 hover:border-[#d4a24f]/35 transition-colors"
                   >
-                    <div className="h-10 w-10 rounded-xl bg-[#d4a24f]/12 border border-[#d4a24f]/30 flex items-center justify-center text-[#e9cfa0]">
+                    <div className="h-10 w-10 rounded-xl bg-[#d4a24f]/12 border border-[#d4a24f]/30 flex items-center justify-center text-[#e9cfa0] shrink-0">
                       <Icon className="h-5 w-5" />
                     </div>
-                    <h3 className="text-[16px] font-semibold text-[#f5f2eb]">{cap.title}</h3>
-                    <div className="text-[11px] font-mono text-[#768c81]">{cap.techName}</div>
-                    <p className="text-[13.5px] leading-relaxed text-[#8ca398] pt-0.5">{cap.desc}</p>
+                    <h3 className="text-[15.5px] font-semibold text-[#f5f2eb]">{cap.title}</h3>
                   </div>
                 );
               })}
@@ -532,68 +436,39 @@ export function IntroPage() {
           <section id="roles" className="scroll-mt-20 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
             <div className="lg:col-span-8 rounded-2xl border border-white/[0.08] bg-[#101d19]/75 backdrop-blur-md p-6 space-y-5">
               <div className="flex items-center justify-between border-b border-white/[0.08] pb-3.5">
-                <div>
-                  <h2 className="text-[17px] font-semibold text-[#f5f2eb] flex items-center gap-2.5">
-                    <Users className="h-4 w-4 text-[#d4a24f]" />
-                    Who can do what
-                  </h2>
-                  <div className="text-[11px] font-mono text-[#768c81] mt-0.5 pl-6">
-                    Technical name: Role-Based Access Control (RBAC)
-                  </div>
-                </div>
+                <h2 className="text-[17px] font-semibold text-[#f5f2eb] flex items-center gap-2.5">
+                  <Users className="h-4 w-4 text-[#d4a24f]" />
+                  Who can do what
+                </h2>
                 <Link href="/login" className="text-[13px] font-medium text-[#e9cfa0] hover:underline">
                   Sign In by Role →
                 </Link>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-[13.5px]">
                 {[
-                  [
-                    "On-call engineer",
-                    "SRE On-Call",
-                    "Starts test problems, runs the AI investigator, approves routine fixes, and closes incidents.",
-                  ],
-                  [
-                    "Platform engineer",
-                    "Platform Engineer (Mesh/GitOps)",
-                    "Sets reliability goals, decides how much the system can do on its own, and approves rollbacks.",
-                  ],
-                  [
-                    "Service owner",
-                    "Service Owner",
-                    "Reviews incidents for their service, confirms or corrects the cause, and writes reports. Cannot make changes.",
-                  ],
-                  [
-                    "Engineering manager",
-                    "Engineering Manager",
-                    "Gives final approvals, manages automation level, and reviews closed incidents.",
-                  ],
-                ].map(([roleName, techRole, roleDesc]) => (
+                  "On-call engineer",
+                  "Platform engineer",
+                  "Service owner",
+                  "Engineering manager",
+                ].map((roleName) => (
                   <div
                     key={roleName}
-                    className="rounded-xl border border-white/[0.07] bg-[#0b1512]/65 p-4 space-y-1.5"
+                    className="rounded-xl border border-white/[0.07] bg-[#0b1512]/65 px-4 py-3.5 font-semibold text-[#f5f2eb]"
                   >
-                    <div className="font-semibold text-[#f5f2eb]">{roleName}</div>
-                    <div className="text-[10.5px] font-mono text-[#768c81]">
-                      Technical name: {techRole}
-                    </div>
-                    <div className="text-[12.5px] text-[#8ca398] leading-relaxed">{roleDesc}</div>
+                    {roleName}
                   </div>
                 ))}
               </div>
             </div>
 
             <div className="lg:col-span-4 rounded-2xl border border-[#d4a24f]/35 bg-gradient-to-br from-[#162720]/90 to-[#0e1a16]/95 p-6 flex flex-col justify-between space-y-5 shadow-[0_16px_40px_rgba(0,0,0,0.35)]">
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 <div className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#d4a24f]">
                   GET STARTED
                 </div>
                 <h3 className="font-[family-name:var(--font-serif)] text-[24px] font-medium text-[#f5f2eb] leading-snug">
                   See it work on Kolapata Pay
                 </h3>
-                <p className="text-[13.5px] text-[#9eb1a7] leading-relaxed">
-                  Sign in with Google, create an operator account with your team role, or use a
-                  demo account.
-                </p>
               </div>
               <div className="space-y-2.5">
                 <Link

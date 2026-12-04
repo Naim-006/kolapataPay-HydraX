@@ -236,9 +236,6 @@ export function MeshWorkflowCard({ reducedMotion }: MeshWorkflowCardProps) {
             fx-rates-service
           </div>
         </div>
-        <p className="mt-3 text-center text-[11.5px] text-[#8ca398]">
-          Each box is a part of the payment system. A glowing pulse shows a request travelling through it.
-        </p>
       </div>
 
       {/* Card Footer */}

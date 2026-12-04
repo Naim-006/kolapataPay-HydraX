@@ -9,7 +9,6 @@ import {
   ChevronDown,
   Eye,
   EyeOff,
-  Lock,
   ShieldCheck,
 } from "lucide-react";
 import { useOps } from "@/lib/ops-context";
@@ -339,7 +338,7 @@ function AuthPageInner() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
           >
-            <div className="space-y-2.5">
+            <div>
               <h1 className="font-[family-name:var(--font-serif)] text-[34px] sm:text-[42px] lg:text-[46px] font-medium leading-[1.1] tracking-[-0.015em]">
                 <HeroHeadline
                   text={mode === "signin" ? "Sign in to your" : "Create your"}
@@ -356,13 +355,6 @@ function AuthPageInner() {
                   letterClassName="bg-gradient-to-r from-[#f0dbb2] via-[#d4a24f] to-[#be8d42] bg-clip-text text-transparent"
                 />
               </h1>
-              <div className="text-[11px] font-mono text-[#768c81]">
-                Technical name: {mode === "signin" ? "Command Center" : "RBAC Operator Registration"}
-              </div>
-              <p className="text-[15px] leading-[1.65] text-[#9eb1a7] max-w-[48ch]">
-                Log in to see and manage problems in Kolapata Pay. What you can see and do
-                depends on your role.
-              </p>
             </div>
 
             {user && (
@@ -390,19 +382,10 @@ function AuthPageInner() {
 
             {/* Demo Accounts Glass Card */}
             <div className="rounded-2xl border border-[#d4a24f]/25 bg-[#101e19]/75 backdrop-blur-xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.4)]">
-              <div className="px-5 py-4 border-b border-white/[0.08] space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-[15px] font-semibold text-[#f5f2eb]">
-                    Try it with a demo account
-                  </h2>
-                  <span className="text-[10.5px] font-mono text-[#768c81]">
-                    Seeded RBAC Demo Accounts
-                  </span>
-                </div>
-                <p className="text-[12.5px] leading-relaxed text-[#8ca398]">
-                  One click to sign in. Tip: try Service owner to see what happens when someone
-                  without permission tries to make a change. The system politely refuses.
-                </p>
+              <div className="px-5 py-3.5 border-b border-white/[0.08]">
+                <h2 className="text-[15px] font-semibold text-[#f5f2eb]">
+                  Try it with a demo account
+                </h2>
               </div>
 
               <div className="divide-y divide-white/[0.08]">
@@ -415,13 +398,8 @@ function AuthPageInner() {
                     className="w-full text-left px-5 py-3.5 flex items-center justify-between gap-3 transition-colors hover:bg-[#d4a24f]/[0.07] focus-visible:outline-none focus-visible:bg-[#d4a24f]/10 cursor-pointer disabled:opacity-60"
                   >
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-baseline gap-x-2">
-                        <span className="text-[14px] font-semibold text-[#f5f2eb]">
-                          {demo.plainRole}
-                        </span>
-                        <span className="text-[11px] font-mono text-[#768c81]">
-                          ({demo.role})
-                        </span>
+                      <div className="text-[14px] font-semibold text-[#f5f2eb]">
+                        {demo.plainRole}
                       </div>
                       <div className="text-[12.5px] font-mono text-[#8ca398] truncate mt-0.5">
                         {demo.email}
@@ -434,23 +412,6 @@ function AuthPageInner() {
                 ))}
               </div>
             </div>
-
-            {/* Collapsed-by-default Technical Details for engineers */}
-            <details className="group rounded-xl border border-white/[0.08] bg-[#0d1915]/60 px-4 py-2.5 text-[12px] text-[#8ca398]">
-              <summary className="flex items-center justify-between cursor-pointer select-none list-none text-[#8ca398] hover:text-[#c5cfc9] transition-colors">
-                <span className="inline-flex items-center gap-2 font-mono text-[11.5px]">
-                  <Lock className="h-3.5 w-3.5 text-[#d4a24f]/80" />
-                  Technical details
-                </span>
-                <ChevronDown className="h-3.5 w-3.5 transition-transform duration-200 group-open:rotate-180" />
-              </summary>
-              <div className="pt-2.5 mt-2 border-t border-white/[0.06] space-y-1.5 font-mono text-[11px] text-[#768c81]">
-                <div>Auth stack: PostgreSQL RBAC · HttpOnly JWT + Google OAuth2</div>
-                <div>
-                  Custom Google OAuth2 supported via GOOGLE_CLIENT_ID &amp; GOOGLE_CLIENT_SECRET in .env.
-                </div>
-              </div>
-            </details>
           </motion.div>
 
           {/* Right Column: Glassmorphism Auth Card */}
@@ -644,16 +605,12 @@ function AuthPageInner() {
                                 )}
                               >
                                 <span className="text-[13.5px] font-medium">{r.plainLabel}</span>
-                                <span className="text-[10.5px] font-mono text-[#768c81]">
-                                  {r.value}
-                                </span>
                               </li>
                             );
                           })}
                         </ul>
                       )}
                     </div>
-                    <p className="text-[12px] text-[#8ca398]">{activeRoleOption?.summary}</p>
                   </div>
                 )}
 
