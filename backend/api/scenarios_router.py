@@ -38,6 +38,8 @@ class CustomScenarioRequest(BaseModel):
     new_value: str = Field(default="20", max_length=128)
     author: str = Field(default="ci-gitops", max_length=128)
     is_emergency: bool = False
+    commit_sha: str | None = Field(default=None, max_length=64)
+    create_real_commit: bool = True
 
 
 @router.post("/custom")
@@ -108,16 +110,52 @@ def run_custom_scenario(
             upstream_cluster=f"outbound|80||{payload.service}.kolapata.svc.cluster.local",
         )
     ]
+    object_kind = "DestinationRule" if payload.changed_field == "maxConnections" else "ConfigMap"
+    object_name = payload.changed_object or payload.service
+    resolved_sha = (payload.commit_sha or "").strip() or None
+    if not resolved_sha:
+        from backend.adapters.changes.github_client import (
+            create_gitops_config_commit,
+            fetch_github_commits,
+        )
+        from backend.config import get_settings
+
+        settings = get_settings()
+        if payload.create_real_commit and settings.github_token.strip():
+            created = create_gitops_config_commit(
+                repo=settings.github_repo,
+                branch=settings.github_branch,
+                token=settings.github_token,
+                object_kind=object_kind,
+                object_name=object_name,
+                field=payload.changed_field,
+                previous_value=payload.previous_value,
+                current_value=payload.new_value,
+                author=payload.author,
+            )
+            if created:
+                resolved_sha = str(created["full_sha"])
+        if not resolved_sha:
+            _, recent = fetch_github_commits(
+                settings.github_repo,
+                limit=1,
+                token=settings.github_token,
+            )
+            if recent:
+                resolved_sha = str(recent[0].get("full_sha") or recent[0].get("sha") or "")
+        if not resolved_sha:
+            resolved_sha = uuid.uuid4().hex[:8]
+
     changes = [
         ChangeEventRecord(
             id=f"CHG-{uuid.uuid4().hex[:6].upper()}",
             source="gitops" if not payload.is_emergency else "k8s_audit",
-            object_kind="DestinationRule" if payload.changed_field == "maxConnections" else "ConfigMap",
-            object_name=payload.changed_object or payload.service,
+            object_kind=object_kind,
+            object_name=object_name,
             field=payload.changed_field,
             previous_value=payload.previous_value,
             current_value=payload.new_value,
-            commit_sha=uuid.uuid4().hex[:8],
+            commit_sha=resolved_sha,
             author=payload.author,
             merged_by=payload.author,
             service_account=None,

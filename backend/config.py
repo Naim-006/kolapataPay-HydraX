@@ -55,6 +55,7 @@ class Settings(BaseSettings):
 
     github_token: str = ""
     github_repo: str = "ajmine03/kolapataPay-HydraX"
+    github_branch: str = "gitops-demo"
 
 
 def get_settings() -> Settings:

@@ -13,6 +13,7 @@ import {
   CopyCheck,
   FileText,
   Lock,
+  ExternalLink,
 } from "lucide-react";
 import { useOps } from "@/lib/ops-context";
 import { useI18n } from "@/i18n";
@@ -456,34 +457,6 @@ export default function IncidentWorkspacePage() {
 
   return (
     <div className="space-y-6">
-      {/* Open Incidents Switcher (moved from sidebar) */}
-      <div className="ops-glass rounded-[14px] px-4 py-2.5 flex flex-wrap items-center gap-3">
-        <span className="micro-label shrink-0">{t("nav.section.openIncidents")}</span>
-        <div className="flex flex-wrap items-center gap-2">
-          {incidents.map((inc) => {
-            const active = inc.id === incident.id;
-            return (
-              <Link
-                key={inc.id}
-                href={`/incidents/${inc.id}`}
-                className={cn(
-                  "inline-flex items-center gap-2 rounded-[10px] px-3 py-1.5 border text-[13px] transition-colors",
-                  active
-                    ? "bg-[var(--accent-bg)] text-[var(--text)] border-[var(--accent-border)] font-semibold"
-                    : "bg-[var(--glass-strong)] text-[var(--text-muted)] border-[var(--border)] hover:text-[var(--text)]"
-                )}
-              >
-                <span className="font-mono font-medium text-[var(--text)]">{inc.id}</span>
-                <StatusBadge status={inc.severity} />
-                <span className="hidden sm:inline text-[12px] text-[var(--text-muted)]">
-                  {inc.service} · {inc.status}
-                </span>
-              </Link>
-            );
-          })}
-        </div>
-      </div>
-
       {/* Breadcrumb & Header */}
       <div className="border-b border-[var(--border)] pb-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -926,8 +899,27 @@ export default function IncidentWorkspacePage() {
                     </div>
                     <div className="min-w-0">
                       <dt className="micro-label">{t("inc.attr.changeCommit")}</dt>
-                      <dd className="font-mono text-[14.5px] text-[var(--text)] mt-1 [overflow-wrap:anywhere]">
-                        {incident.attribution.changeEventId} · {incident.attribution.commitSha}
+                      <dd className="font-mono text-[14.5px] text-[var(--text)] mt-1 [overflow-wrap:anywhere] flex flex-wrap items-center gap-1.5">
+                        <span>{incident.attribution.changeEventId}</span>
+                        {incident.attribution.commitSha && (
+                          <>
+                            <span>·</span>
+                            {/^[0-9a-f]{7,40}$/i.test(incident.attribution.commitSha) ? (
+                              <a
+                                href={`https://github.com/${process.env.NEXT_PUBLIC_GITHUB_REPO || "ajmine03/kolapataPay-HydraX"}/commit/${incident.attribution.commitSha}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="View commit on GitHub"
+                                className="inline-flex items-center gap-1 text-[var(--accent)] underline underline-offset-4 hover:opacity-80"
+                              >
+                                <span>{incident.attribution.commitSha.slice(0, 8)}</span>
+                                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                              </a>
+                            ) : (
+                              <span>{incident.attribution.commitSha}</span>
+                            )}
+                          </>
+                        )}
                       </dd>
                     </div>
                     <div className="min-w-0">

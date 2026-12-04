@@ -505,6 +505,8 @@ def list_github_and_mesh_changes(
 
     return {
         "repo": target_repo,
+        "branch": getattr(settings, "github_branch", "gitops-demo"),
+        "github_write_enabled": bool(token),
         "source": source_used if github_commits else "postgresql",
         "commits": github_commits,
         "mesh_changes": [

@@ -79,7 +79,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden rounded-[inherit] flex flex-col justify-between">
           <div>
             {/* Brand Header */}
-            <div className="px-[18px] py-[20px] flex items-center gap-3 bg-[var(--glass-strong)] border-b border-[var(--border)]">
+            <div className="px-[18px] py-[20px] flex items-center gap-3 bg-[var(--accent-bg)]/45 border-b border-[var(--border)]">
               <BrandLeafLogo className="w-8 h-8" />
               <div className="min-w-0">
                 <div className="text-[15.5px] font-bold tracking-[0.02em] text-[var(--text)] leading-tight whitespace-nowrap">
@@ -111,35 +111,74 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   const Icon = item.icon;
                   const label = t(item.labelKey);
                   return (
-                    <Link
-                      key={item.href}
-                      href={targetHref}
-                      title={label}
-                      data-active={isActive ? "true" : undefined}
-                      className="ops-nav-row relative min-h-[54px] h-auto px-4 py-2 flex items-center gap-2.5 transition-colors"
-                    >
-                      {isActive && (
-                        <>
-                          <span
-                            aria-hidden="true"
-                            className="ops-nav-pill pointer-events-none absolute inset-[6px] rounded-[12px]"
-                          />
-                          <span
-                            aria-hidden="true"
-                            className="ops-nav-indicator pointer-events-none absolute -left-3.5 top-1/2 -translate-y-1/2 w-[4px] h-[36px] rounded-r-full bg-[var(--accent)]"
-                          />
-                        </>
-                      )}
-                      <span className="relative z-10 flex items-center gap-2.5 min-w-0">
-                        <Icon className="h-5 w-5 shrink-0" />
-                        <span className="text-[15.5px] font-medium leading-snug whitespace-nowrap">{label}</span>
-                      </span>
-                      {item.matchPrefix === "/incidents" && openIncidents.length > 0 && (
-                        <span className="ops-nav-count relative z-10 ml-auto h-[26px] min-w-[26px] px-1.5 rounded-full inline-flex items-center justify-center text-[14px] font-semibold tabular-nums shrink-0">
-                          {openIncidents.length}
+                    <React.Fragment key={item.href}>
+                      <Link
+                        href={targetHref}
+                        title={label}
+                        data-active={isActive ? "true" : undefined}
+                        className="ops-nav-row relative min-h-[54px] h-auto px-4 py-2 flex items-center gap-2.5 transition-colors"
+                      >
+                        {isActive && (
+                          <>
+                            <span
+                              aria-hidden="true"
+                              className="ops-nav-pill pointer-events-none absolute inset-[6px] rounded-[12px]"
+                            />
+                            <span
+                              aria-hidden="true"
+                              className="ops-nav-indicator pointer-events-none absolute -left-3.5 top-1/2 -translate-y-1/2 w-[4px] h-[36px] rounded-r-full bg-[var(--accent)]"
+                            />
+                          </>
+                        )}
+                        <span className="relative z-10 flex items-center gap-2.5 min-w-0">
+                          <Icon className="h-5 w-5 shrink-0" />
+                          <span className="text-[15.5px] font-medium leading-snug whitespace-nowrap">{label}</span>
                         </span>
+                        {item.matchPrefix === "/incidents" && openIncidents.length > 0 && (
+                          <span className="ops-nav-count relative z-10 ml-auto h-[26px] min-w-[26px] px-1.5 rounded-full inline-flex items-center justify-center text-[14px] font-semibold tabular-nums shrink-0">
+                            {openIncidents.length}
+                          </span>
+                        )}
+                      </Link>
+                      {item.matchPrefix === "/incidents" && isActive && openIncidents.length > 0 && (
+                        <div className="px-3 pb-2.5 pt-1 space-y-1 border-b border-[var(--border)]/60">
+                          <div className="px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                            {t("nav.section.openIncidents")}
+                          </div>
+                          {openIncidents.map((inc) => {
+                            const incHref = `/incidents/${inc.id}`;
+                            const isCurrentInc = pathname === incHref;
+                            return (
+                              <Link
+                                key={inc.id}
+                                href={incHref}
+                                title={`${inc.id} · ${inc.service} · ${inc.status}`}
+                                className={cn(
+                                  "flex items-center justify-between gap-2 rounded-[9px] px-2.5 py-1.5 text-[12px] transition-colors",
+                                  isCurrentInc
+                                    ? "bg-[var(--accent-bg)] text-[var(--text)] font-semibold border border-[var(--accent-border)]"
+                                    : "text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--accent-bg)]/40"
+                                )}
+                              >
+                                <span className="truncate font-mono">
+                                  {inc.id.slice(0, 8)} · {inc.service}
+                                </span>
+                                <span
+                                  className={cn(
+                                    "shrink-0 rounded px-1.5 py-0.5 text-[10px] font-mono uppercase",
+                                    inc.severity === "SEV-1"
+                                      ? "bg-[var(--danger-bg)] text-[var(--danger)]"
+                                      : "bg-[var(--warn-bg)] text-[var(--warn)]"
+                                  )}
+                                >
+                                  {inc.severity}
+                                </span>
+                              </Link>
+                            );
+                          })}
+                        </div>
                       )}
-                    </Link>
+                    </React.Fragment>
                   );
                 })}
               </div>
@@ -155,7 +194,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           {/* Sidebar Bottom: Account & Emergency Kill Switch */}
-          <div className="p-3.5 border-t border-[var(--border)] bg-[var(--glass-strong)] space-y-2.5 shrink-0">
+          <div className="p-3.5 border-t border-[var(--border)] bg-[var(--accent-bg)]/35 space-y-2.5 shrink-0">
             {user ? (
               <div className="rounded-[12px] border border-[var(--accent-border)] bg-[var(--accent-bg)] p-2.5 space-y-2">
                 <div className="min-w-0">
@@ -183,7 +222,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   onClick={() => signOut()}
-                  className="ops-btn w-full justify-center h-8 min-h-0 text-[12px]"
+                  className="ops-btn w-full justify-center h-8 min-h-0 text-[12px] !bg-[var(--accent-bg)] !border-[var(--accent-border)] hover:!bg-[var(--accent)]/15"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                   <span>{t("shell.signOut")}</span>
@@ -252,11 +291,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
               </div>
             )}
-
-            <div className="flex items-center justify-between text-[11.5px] text-[var(--text-muted)] px-1">
-              <span>{t("shell.timezone")}</span>
-              <span className="font-mono">BST (UTC+6)</span>
-            </div>
           </div>
         </div>
       </aside>
