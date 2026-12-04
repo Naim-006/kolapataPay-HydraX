@@ -1,0 +1,10 @@
+# Managed by Cha-Bagan Ops AI GitOps integration
+apiVersion: networking.istio.io/v1beta1
+kind: ConfigMap
+metadata:
+  name: ledger-service-dest-rule
+  annotations:
+    chabagan.ops/author: "ci-gitops"
+    chabagan.ops/updated-at: "2026-12-04T23:25:26.194117+00:00"
+spec:
+  gitCommit: 0cde5f7e: feat: multi-role auth, live log parser, GitHub changes, live  # previous: previous
