@@ -1,18 +1,18 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { OpsProvider } from "@/lib/ops-context";
 import { AppShell } from "@/components/shell/app-shell";
 
-const ibmPlexSans = IBM_Plex_Sans({
-  variable: "--font-ibm-plex-sans",
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
   weight: ["400", "500", "600"],
 });
 
-const ibmPlexMono = IBM_Plex_Mono({
-  variable: "--font-ibm-plex-mono",
+const jetbrainsMono = JetBrains_Mono({
+  variable: "--font-jetbrains-mono",
   subsets: ["latin"],
   weight: ["400", "500", "600"],
 });
@@ -31,11 +31,17 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${ibmPlexSans.variable} ${ibmPlexMono.variable} h-full`}
+      className={`${inter.variable} ${jetbrainsMono.variable} h-full dark`}
     >
-      <body className="min-h-full bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <body className="min-h-full bg-[var(--bg)] text-[var(--text)]">
         <OpsProvider>
-          <Suspense fallback={<div className="p-6 text-[13px] text-[var(--text-secondary)]">Loading console…</div>}>
+          <Suspense
+            fallback={
+              <div className="p-6 text-[14px] text-[var(--text-muted)]">
+                Loading console…
+              </div>
+            }
+          >
             <AppShell>{children}</AppShell>
           </Suspense>
         </OpsProvider>

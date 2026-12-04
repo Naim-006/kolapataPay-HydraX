@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -44,6 +44,7 @@ const TABS: { id: TabId; label: string }[] = [
 
 export default function IncidentWorkspacePage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const { incidents, setIncidents, role, killSwitchActive, degradedReason } = useOps();
   const [activeTab, setActiveTab] = useState<TabId>("attribution");
   const [viewState, setViewState] = useState<ViewMode>("ready");
@@ -61,9 +62,7 @@ export default function IncidentWorkspacePage() {
         title={`Incident ${params.id} not found`}
         description="The requested incident identifier does not exist in the current store. Unknown identifiers are never silently substituted."
         actionLabel="Return to Overview"
-        onAction={() => {
-          window.location.href = "/";
-        }}
+        onAction={() => router.push("/")}
       />
     );
   }
@@ -251,31 +250,31 @@ export default function IncidentWorkspacePage() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Breadcrumb & Header */}
-      <div className="border-b border-[var(--border-hairline)] pb-4 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
-            <Link href="/" className="hover:underline text-[var(--accent)]">
+      <div className="border-b border-[var(--border)] pb-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-[13px] text-[var(--text-muted)]">
+            <Link href="/" className="text-[var(--accent)] hover:underline">
               Overview
             </Link>
             <span>/</span>
-            <span className="font-mono font-medium text-[var(--text-primary)]">
+            <span className="font-mono font-medium text-[var(--text)]">
               {incident.id}
             </span>
-            <span className="font-mono text-[11px] text-[var(--text-muted)]">
+            <span className="font-mono text-[12px] text-[var(--text-muted)]">
               (Scenario {incident.scenarioCode})
             </span>
-          </div>
+          </nav>
 
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5 rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5">
-              <span className="micro-label">State</span>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="h-9 flex items-center gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5">
+              <span className="micro-label whitespace-nowrap">State</span>
               <select
                 aria-label="Preview incident state"
                 value={viewState}
                 onChange={(e) => setViewState(e.target.value as ViewMode)}
-                className="bg-transparent font-mono text-[11.5px] focus:outline-none"
+                className="border-0 bg-transparent min-h-0 h-8 pr-1 font-mono text-[12.5px] text-[var(--text)] focus:outline-none cursor-pointer"
               >
                 <option value="ready">ready</option>
                 <option value="loading">loading</option>
@@ -286,31 +285,31 @@ export default function IncidentWorkspacePage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1">
+        <div className="flex flex-col min-[1100px]:flex-row min-[1100px]:items-start min-[1100px]:justify-between gap-4">
+          <div className="space-y-1.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge status={incident.severity} />
-              <StatusBadge status={incident.status} />
-              <span className="font-mono text-[11.5px] rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5">
+              <StatusBadge status={incident.severity} className="shrink-0" />
+              <StatusBadge status={incident.status} className="shrink-0" />
+              <span className="ops-chip ops-chip-neutral font-mono shrink-0">
                 Autonomy: {incident.autonomyLevel}
               </span>
-              <h1 className="text-[18px] font-semibold tracking-tight text-[var(--text-primary)]">
+              <h1 className="text-[20px] leading-[28px] font-semibold tracking-tight text-[var(--text)] min-w-0">
                 {incident.title}
               </h1>
             </div>
-            <p className="text-[12.5px] text-[var(--text-secondary)]">
+            <p className="text-[14px] text-[var(--text-muted)]">
               {incident.severityReason}
             </p>
           </div>
 
-          <div className="text-right font-mono text-[12px] space-y-0.5">
+          <div className="min-[1100px]:text-right text-[12px] space-y-1 shrink-0">
             <div>
               <span className="text-[var(--text-muted)]">Created: </span>
-              <BSTTime iso={incident.createdAt} />
+              <BSTTime iso={incident.createdAt} className="text-[var(--text)]" />
             </div>
             <div>
               <span className="text-[var(--text-muted)]">Blast radius: </span>
-              <span className="text-[var(--text-primary)]">
+              <span className="font-mono text-[var(--text)]">
                 {incident.blastRadiusServices.join(", ")}
               </span>
             </div>
@@ -319,12 +318,12 @@ export default function IncidentWorkspacePage() {
 
         {/* Inline Feedback Strip */}
         {actionFeedback && (
-          <div className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-1.5 text-[12.5px] text-[var(--text-primary)] flex items-center justify-between">
+          <div className="rounded-[8px] border border-[var(--border-strong)] bg-[var(--surface-2)] px-4 py-2 text-[13px] text-[var(--text)] flex items-center justify-between gap-4">
             <span>{actionFeedback}</span>
             <button
               type="button"
               onClick={() => setActionFeedback(null)}
-              className="text-[11.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              className="text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--text)] whitespace-nowrap"
             >
               Dismiss
             </button>
@@ -352,27 +351,38 @@ export default function IncidentWorkspacePage() {
           )}
 
           {/* Tab Bar */}
-          <div className="flex flex-wrap items-center gap-1 border-b border-[var(--border-hairline)]">
-            {TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={cn(
-                  "px-3 py-2 text-[13px] font-medium border-b-2 transition-colors -mb-px",
-                  activeTab === tab.id
-                    ? "border-[var(--accent)] text-[var(--accent)]"
-                    : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                )}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div
+            role="tablist"
+            aria-label="Incident workspace sections"
+            className="flex items-center gap-1 border-b border-[var(--border)] overflow-x-auto overflow-y-hidden"
+          >
+            {TABS.map((tab) => {
+              const isSelected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  id={`tab-${tab.id}`}
+                  role="tab"
+                  type="button"
+                  aria-selected={isSelected}
+                  aria-controls={`panel-${tab.id}`}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={cn(
+                    "h-[44px] px-3.5 text-[14px] font-medium border-b-2 whitespace-nowrap shrink-0 transition-colors",
+                    isSelected
+                      ? "border-[var(--accent)] text-[var(--text)]"
+                      : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]"
+                  )}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
 
           {/* TAB 1: EVIDENCE */}
           {activeTab === "evidence" && (
-            <div className="space-y-3">
+            <div role="tabpanel" id="panel-evidence" aria-labelledby="tab-evidence" className="space-y-3">
               {incident.evidence.length === 0 ? (
                 <EmptyState
                   title="No evidence items attached"
@@ -380,19 +390,16 @@ export default function IncidentWorkspacePage() {
                 />
               ) : (
                 incident.evidence.map((ev) => (
-                  <div
-                    key={ev.id}
-                    className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-2"
-                  >
+                  <div key={ev.id} className="ops-card space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-[12px] font-semibold text-[var(--text-primary)]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-[13px] font-semibold text-[var(--text)]">
                           {ev.id}
                         </span>
-                        <span className="rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[11px] uppercase">
+                        <span className="ops-chip ops-chip-neutral font-mono uppercase">
                           {ev.signal}
                         </span>
-                        <span className="text-[12.5px] font-medium text-[var(--text-secondary)]">
+                        <span className="text-[13px] font-medium text-[var(--text-muted)]">
                           {ev.source}
                         </span>
                         <StatusBadge
@@ -407,13 +414,13 @@ export default function IncidentWorkspacePage() {
                       </div>
                       <BSTTime iso={ev.timestamp} />
                     </div>
-                    <p className="text-[13px] text-[var(--text-primary)]">{ev.summary}</p>
+                    <p className="text-[14px] text-[var(--text)]">{ev.summary}</p>
                     {ev.query && (
-                      <div className="font-mono text-[11.5px] text-[var(--accent)] bg-[var(--accent-tint)] rounded-[4px] px-2.5 py-1.5 border border-[var(--border-hairline)] overflow-x-auto">
+                      <div className="font-mono text-[12px] text-[var(--accent)] bg-[var(--accent-bg)] rounded-[8px] px-3 py-2 border border-[var(--border)] overflow-x-auto">
                         query: {ev.query}
                       </div>
                     )}
-                    <pre className="font-mono text-[11.5px] text-[var(--text-secondary)] bg-[var(--bg-subtle)] rounded-[4px] p-2.5 border border-[var(--border-hairline)] overflow-x-auto whitespace-pre-wrap">
+                    <pre className="font-mono text-[12px] text-[var(--text-muted)] bg-[var(--surface-2)] rounded-[8px] p-3 border border-[var(--border)] overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
                       {ev.rawSnippet}
                     </pre>
                   </div>
@@ -424,32 +431,37 @@ export default function IncidentWorkspacePage() {
 
           {/* TAB 2: ATTRIBUTION */}
           {activeTab === "attribution" && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-              <div className="lg:col-span-2 rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-4">
-                <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2.5">
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-[14px] font-semibold">Root-Cause Attribution</h2>
+            <div
+              role="tabpanel"
+              id="panel-attribution"
+              aria-labelledby="tab-attribution"
+              className="grid grid-cols-1 min-[1100px]:grid-cols-3 gap-5"
+            >
+              <div className="min-[1100px]:col-span-2 ops-card space-y-5 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+                  <div className="flex items-center gap-2.5">
+                    <h2 className="section-title">Root-Cause Attribution</h2>
                     <ProvenanceBadge kind={incident.attribution.provenance} />
                   </div>
                   <button
                     type="button"
                     onClick={() => setEditingAttr(!editingAttr)}
-                    className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[12px] font-medium hover:bg-[var(--border-hairline)]"
+                    className="ops-btn text-[12.5px]"
                   >
-                    <Edit3 className="h-3 w-3" />
+                    <Edit3 className="h-3.5 w-3.5" />
                     {editingAttr ? "Cancel Override" : "Correct Attribution"}
                   </button>
                 </div>
 
                 {editingAttr && (
-                  <div className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-3 space-y-2">
+                  <div className="rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg)] p-3.5 space-y-2.5">
                     <div className="micro-label">Operator Correction (recorded for Learning)</div>
                     <input
                       type="text"
                       value={attrOverrideNote}
                       onChange={(e) => setAttrOverrideNote(e.target.value)}
                       placeholder="e.g. Confirm DestinationRule/ledger-service maxConnections 200 -> 20"
-                      className="w-full rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[12.5px] focus:outline-none"
+                      className="w-full px-3 py-1.5 text-[13px]"
                     />
                     <button
                       type="button"
@@ -474,7 +486,7 @@ export default function IncidentWorkspacePage() {
                         setAttrOverrideNote("");
                         setActionFeedback("Attribution correction recorded and fed to Learning.");
                       }}
-                      className="rounded-[4px] bg-[var(--accent)] px-3 py-1 text-[12px] font-medium text-white hover:bg-[var(--accent-hover)]"
+                      className="ops-btn ops-btn-primary text-[12.5px]"
                     >
                       Save Correction
                     </button>
@@ -482,49 +494,55 @@ export default function IncidentWorkspacePage() {
                 )}
 
                 {incident.attribution.status === "declined" ? (
-                  <p className="text-[13px] text-[var(--status-warn-text)] font-medium">
+                  <p className="text-[14px] text-[var(--warn)] font-medium">
                     Attribution declined — evidence insufficient. Use &ldquo;Correct Attribution&rdquo;
                     above to supply an operator-confirmed cause.
                   </p>
                 ) : (
-                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 text-[12.5px]">
-                    <div>
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+                    <div className="min-w-0">
                       <dt className="micro-label">Control-Plane Object</dt>
-                      <dd className="font-mono font-medium text-[var(--text-primary)] mt-0.5">
+                      <dd className="font-mono text-[14px] font-medium text-[var(--text)] mt-1 [overflow-wrap:anywhere]">
                         {incident.attribution.objectKind}/{incident.attribution.objectName}
                       </dd>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <dt className="micro-label">Field &amp; Diff</dt>
-                      <dd className="font-mono text-[var(--text-primary)] mt-0.5">
+                      <dd className="font-mono text-[14px] text-[var(--text)] mt-1 [overflow-wrap:anywhere]">
                         {incident.attribution.field}:{" "}
-                        <span className="text-[var(--status-crit-text)]">
-                          {incident.attribution.previousValue} → {incident.attribution.currentValue}
+                        <span className="text-[var(--danger)]">
+                          {incident.attribution.previousValue}
+                        </span>{" "}
+                        <span className="text-[var(--text-muted)]">→</span>{" "}
+                        <span className="text-[var(--danger)]">
+                          {incident.attribution.currentValue}
                         </span>
                       </dd>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <dt className="micro-label">Change Event / Commit</dt>
-                      <dd className="font-mono text-[var(--text-primary)] mt-0.5">
+                      <dd className="font-mono text-[14px] text-[var(--text)] mt-1 [overflow-wrap:anywhere]">
                         {incident.attribution.changeEventId} · {incident.attribution.commitSha}
                       </dd>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <dt className="micro-label">Author &amp; Time (BST)</dt>
-                      <dd className="mt-0.5 space-x-2">
-                        <span className="font-mono">{incident.attribution.author}</span>
+                      <dd className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                        <span className="font-mono text-[14px] text-[var(--text)] [overflow-wrap:anywhere]">
+                          {incident.attribution.author}
+                        </span>
                         <BSTTime iso={incident.attribution.committedAt} timeOnly />
                       </dd>
                     </div>
-                    <div className="sm:col-span-2">
+                    <div className="sm:col-span-2 min-w-0">
                       <dt className="micro-label">Commit Message</dt>
-                      <dd className="font-mono text-[var(--text-secondary)] mt-0.5">
+                      <dd className="font-mono text-[14px] text-[var(--text-muted)] mt-1 [overflow-wrap:anywhere]">
                         {incident.attribution.commitMessage}
                       </dd>
                     </div>
-                    <div className="sm:col-span-2">
+                    <div className="sm:col-span-2 min-w-0">
                       <dt className="micro-label">Mechanism &amp; Causal Narrative</dt>
-                      <dd className="text-[var(--text-primary)] mt-1 leading-relaxed">
+                      <dd className="text-[14px] leading-[1.6] max-w-[75ch] text-[var(--text)] mt-1.5">
                         {incident.attribution.narrative}
                       </dd>
                     </div>
@@ -533,15 +551,15 @@ export default function IncidentWorkspacePage() {
               </div>
 
               {/* Ruled-Out Alternatives & Unknowns */}
-              <div className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-4">
+              <div className="ops-card space-y-4 min-w-0">
                 <div>
-                  <h3 className="micro-label mb-2">Ruled-Out Alternatives</h3>
+                  <h3 className="micro-label mb-2.5">Ruled-Out Alternatives</h3>
                   {incident.attribution.ruledOut.length === 0 ? (
-                    <p className="text-[12px] text-[var(--text-muted)]">None recorded.</p>
+                    <p className="text-[13px] text-[var(--text-muted)]">None recorded.</p>
                   ) : (
-                    <ul className="space-y-1.5 text-[12.5px] text-[var(--text-secondary)]">
+                    <ul className="space-y-2 text-[13px] text-[var(--text-muted)]">
                       {incident.attribution.ruledOut.map((r, idx) => (
-                        <li key={idx} className="flex items-start gap-1.5">
+                        <li key={idx} className="flex items-start gap-2">
                           <XCircle className="h-3.5 w-3.5 text-[var(--text-muted)] mt-0.5 shrink-0" />
                           <span>{r}</span>
                         </li>
@@ -550,12 +568,12 @@ export default function IncidentWorkspacePage() {
                   )}
                 </div>
 
-                <div className="border-t border-[var(--border-hairline)] pt-3">
-                  <h3 className="micro-label mb-2">Stated Unknowns</h3>
+                <div className="border-t border-[var(--border)] pt-4">
+                  <h3 className="micro-label mb-2.5">Stated Unknowns</h3>
                   {incident.attribution.unknowns.length === 0 ? (
-                    <p className="text-[12px] text-[var(--text-muted)]">No open unknowns.</p>
+                    <p className="text-[13px] text-[var(--text-muted)]">No open unknowns.</p>
                   ) : (
-                    <ul className="space-y-1.5 text-[12.5px] text-[var(--status-warn-text)]">
+                    <ul className="space-y-2 text-[13px] text-[var(--warn)]">
                       {incident.attribution.unknowns.map((u, idx) => (
                         <li key={idx}>• {u}</li>
                       ))}
@@ -568,18 +586,18 @@ export default function IncidentWorkspacePage() {
 
           {/* TAB 3: RECOVERY PLAN */}
           {activeTab === "plan" && (
-            <div className="space-y-4">
+            <div role="tabpanel" id="panel-plan" aria-labelledby="tab-plan" className="space-y-4">
               {/* Autonomy Level Bar */}
-              <div className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="ops-card flex flex-wrap items-center justify-between gap-3 py-3.5">
                 <div>
-                  <div className="text-[13px] font-semibold">
+                  <div className="text-[14px] font-semibold text-[var(--text)]">
                     Bounded Autonomy Level (Code-Enforced Policy)
                   </div>
-                  <div className="text-[12px] text-[var(--text-secondary)]">
+                  <div className="text-[12.5px] text-[var(--text-muted)]">
                     L0 Observe · L1 Suggest · L2 Act with approval · L3 Act within guardrails
                   </div>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="inline-flex items-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] p-1 gap-0.5">
                   {(["L0", "L1", "L2", "L3"] as AutonomyLevel[]).map((lvl) => (
                     <button
                       key={lvl}
@@ -587,10 +605,10 @@ export default function IncidentWorkspacePage() {
                       disabled={killSwitchActive && lvl !== "L0"}
                       onClick={() => handleAutonomyChange(lvl)}
                       className={cn(
-                        "rounded-[4px] border px-2.5 py-1 font-mono text-[12px] font-medium transition-colors",
+                        "rounded-[6px] px-3 py-1 font-mono text-[12.5px] font-medium transition-colors",
                         incident.autonomyLevel === lvl
-                          ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                          : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:border-[var(--border-strong)]",
+                          ? "bg-[var(--accent-bg)] text-[var(--accent)]"
+                          : "text-[var(--text-muted)] hover:text-[var(--text)]",
                         killSwitchActive && lvl !== "L0" && "opacity-40 cursor-not-allowed"
                       )}
                     >
@@ -607,20 +625,17 @@ export default function IncidentWorkspacePage() {
                 />
               ) : (
                 incident.plan.map((act) => (
-                  <div
-                    key={act.id}
-                    className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-3"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="space-y-1">
+                  <div key={act.id} className="ops-card space-y-4">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div className="space-y-1.5 min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-[12px] font-semibold">
+                          <span className="font-mono text-[13px] font-semibold text-[var(--text)]">
                             {act.id}
                           </span>
-                          <span className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[11px]">
+                          <span className="ops-chip ops-chip-neutral font-mono">
                             ladder: {act.ladderLevel}
                           </span>
-                          <span className="rounded-[4px] border border-[var(--border-hairline)] px-1.5 py-0.5 font-mono text-[11px]">
+                          <span className="ops-chip ops-chip-neutral font-mono">
                             {act.idempotencyClass}
                           </span>
                           <StatusBadge status={act.executionState} />
@@ -628,49 +643,49 @@ export default function IncidentWorkspacePage() {
                         </div>
 
                         {editingActionId === act.id ? (
-                          <div className="flex items-center gap-2 pt-1">
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
                             <input
                               type="text"
                               value={editedActionTitle}
                               onChange={(e) => setEditedActionTitle(e.target.value)}
-                              className="w-80 rounded-[4px] border border-[var(--border-strong)] px-2 py-1 text-[12.5px]"
+                              className="w-80 max-w-full px-3 py-1 text-[13px]"
                             />
                             <button
                               type="button"
                               onClick={() => handleSaveEditAction(act.id)}
-                              className="rounded-[4px] bg-[var(--accent)] px-2.5 py-1 text-[12px] text-white"
+                              className="ops-btn ops-btn-primary text-[12.5px]"
                             >
                               Save
                             </button>
                           </div>
                         ) : (
-                          <h3 className="text-[14px] font-semibold text-[var(--text-primary)]">
+                          <h3 className="text-[15px] font-semibold text-[var(--text)]">
                             {act.title}
                           </h3>
                         )}
 
-                        <div className="font-mono text-[11.5px] text-[var(--text-secondary)]">
+                        <div className="font-mono text-[12px] text-[var(--text-muted)] [overflow-wrap:anywhere]">
                           target: {act.target} · key: {act.idempotencyKey} · reversibility:{" "}
                           {act.reversibility}
                         </div>
                       </div>
 
                       {/* Controls */}
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
                           type="button"
                           onClick={() => {
                             setEditingActionId(act.id);
                             setEditedActionTitle(act.title);
                           }}
-                          className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[12px] font-medium hover:bg-[var(--border-hairline)]"
+                          className="ops-btn text-[12.5px]"
                         >
                           Edit
                         </button>
                         <button
                           type="button"
                           onClick={() => handleRejectAction(act.id)}
-                          className="rounded-[4px] border border-[var(--status-crit-border)] bg-[var(--status-crit-bg)] px-2.5 py-1 text-[12px] font-medium text-[var(--status-crit-text)]"
+                          className="ops-btn ops-btn-danger text-[12.5px]"
                         >
                           Reject
                         </button>
@@ -685,18 +700,14 @@ export default function IncidentWorkspacePage() {
                                 : "Approve and execute idempotent Git PR"
                           }
                           onClick={() => handleApproveAction(act.id)}
-                          className={cn(
-                            "rounded-[4px] bg-[var(--accent)] px-3 py-1 text-[12px] font-medium text-white hover:bg-[var(--accent-hover)]",
-                            (killSwitchActive || Boolean(degradedReason)) &&
-                              "opacity-40 cursor-not-allowed"
-                          )}
+                          className="ops-btn ops-btn-primary text-[12.5px]"
                         >
                           Approve &amp; Execute
                         </button>
                         <button
                           type="button"
                           onClick={() => handleReplayAction(act.id)}
-                          className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                          className="ops-btn text-[12.5px]"
                         >
                           <CopyCheck className="h-3.5 w-3.5" />
                           Test Replay
@@ -705,29 +716,31 @@ export default function IncidentWorkspacePage() {
                     </div>
 
                     {/* 8-Guard Safety Chain Verdicts */}
-                    <div className="border-t border-[var(--border-hairline)] pt-3">
-                      <div className="micro-label mb-2">
+                    <div className="border-t border-[var(--border)] pt-3.5">
+                      <div className="micro-label mb-2.5">
                         Safety Chain Verdicts ({act.guards.length} guards)
                       </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                         {act.guards.map((g) => (
                           <div
                             key={g.guard}
                             className={cn(
-                              "rounded-[4px] border px-2.5 py-1.5 text-[12px] flex items-start gap-2",
+                              "rounded-[8px] border px-3 py-2 text-[12.5px] flex items-start gap-2.5",
                               g.passed
-                                ? "border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-                                : "border-[var(--status-crit-border)] bg-[var(--status-crit-bg)]"
+                                ? "border-[var(--border)] bg-[var(--bg)]"
+                                : "border-[var(--danger-border)] bg-[var(--danger-bg)]"
                             )}
                           >
                             {g.passed ? (
-                              <CheckCircle2 className="h-3.5 w-3.5 text-[var(--status-ok-text)] mt-0.5 shrink-0" />
+                              <CheckCircle2 className="h-4 w-4 text-[var(--ok)] mt-0.5 shrink-0" />
                             ) : (
-                              <XCircle className="h-3.5 w-3.5 text-[var(--status-crit-text)] mt-0.5 shrink-0" />
+                              <XCircle className="h-4 w-4 text-[var(--danger)] mt-0.5 shrink-0" />
                             )}
-                            <div>
-                              <span className="font-mono font-medium">{g.guard}</span>
-                              <p className="text-[11.5px] text-[var(--text-secondary)]">
+                            <div className="min-w-0">
+                              <span className="font-mono font-medium text-[var(--text)]">
+                                {g.guard}
+                              </span>
+                              <p className="text-[12px] text-[var(--text-muted)] mt-0.5">
                                 {g.reason}
                               </p>
                             </div>
@@ -743,11 +756,16 @@ export default function IncidentWorkspacePage() {
 
           {/* TAB 4: EXECUTION & VERIFICATION */}
           {activeTab === "verification" && (
-            <div className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-5">
+            <div
+              role="tabpanel"
+              id="panel-verification"
+              aria-labelledby="tab-verification"
+              className="ops-card space-y-5"
+            >
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+                <div className="rounded-[8px] border border-[var(--border)] bg-[var(--bg)] p-4">
                   <div className="micro-label">1. Cause Removed (Control Plane / GitOps)</div>
-                  <div className="mt-1.5 flex items-center justify-between">
+                  <div className="mt-2 flex items-center justify-between gap-2">
                     <StatusBadge
                       status={incident.verification.causeRemoved ? "executed" : "pending"}
                     />
@@ -755,12 +773,12 @@ export default function IncidentWorkspacePage() {
                   </div>
                 </div>
 
-                <div className="rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
+                <div className="rounded-[8px] border border-[var(--border)] bg-[var(--bg)] p-4">
                   <div className="micro-label">
                     2. Symptom Resolved (R8 Evaluator · {incident.verification.holdElapsedSeconds}s /{" "}
                     {incident.verification.holdPeriodSeconds}s hold)
                   </div>
-                  <div className="mt-1.5 flex items-center justify-between">
+                  <div className="mt-2 flex items-center justify-between gap-2">
                     <StatusBadge
                       status={incident.verification.symptomResolved ? "RESOLVED" : "VERIFYING"}
                     />
@@ -769,20 +787,16 @@ export default function IncidentWorkspacePage() {
                 </div>
               </div>
 
-              <p className="text-[13px] text-[var(--text-secondary)]">
+              <p className="text-[14px] text-[var(--text-muted)]">
                 {incident.verification.note}
               </p>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
                 <button
                   type="button"
                   onClick={handleSimulateSymptomRecovered}
                   disabled={!incident.verification.causeRemoved || incident.verification.symptomResolved}
-                  className={cn(
-                    "rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-1.5 text-[12.5px] font-medium",
-                    (!incident.verification.causeRemoved || incident.verification.symptomResolved) &&
-                      "opacity-40 cursor-not-allowed"
-                  )}
+                  className="ops-btn text-[13px]"
                 >
                   Simulate R8 Hold-Period Recovery
                 </button>
@@ -790,7 +804,7 @@ export default function IncidentWorkspacePage() {
                 <button
                   type="button"
                   onClick={handleCloseIncident}
-                  className="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3.5 py-1.5 text-[12.5px] font-medium text-white hover:bg-[var(--accent-hover)]"
+                  className="ops-btn ops-btn-primary text-[13px]"
                 >
                   <Lock className="h-3.5 w-3.5" />
                   Close Incident (Human Gate)
@@ -801,78 +815,88 @@ export default function IncidentWorkspacePage() {
 
           {/* TAB 5: AGENT TRAJECTORY */}
           {activeTab === "trajectory" && (
-            <div className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
+            <div role="tabpanel" id="panel-trajectory" aria-labelledby="tab-trajectory">
               {incident.trajectory.length === 0 ? (
-                <div className="p-6">
-                  <EmptyState
-                    title="No agent trajectory steps recorded"
-                    description="Bounded agent tool calls and guardrail decisions will appear here."
-                  />
-                </div>
+                <EmptyState
+                  title="No agent trajectory steps recorded"
+                  description="Bounded agent tool calls and guardrail decisions will appear here."
+                />
               ) : (
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
-                      <th className="px-3 py-2 micro-label">Step</th>
-                      <th className="px-3 py-2 micro-label">Phase</th>
-                      <th className="px-3 py-2 micro-label">Tool &amp; Args</th>
-                      <th className="px-3 py-2 micro-label">Result</th>
-                      <th className="px-3 py-2 micro-label">Guardrail</th>
-                      <th className="px-3 py-2 micro-label text-right">Latency / Tokens</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-hairline)] text-[12.5px]">
-                    {incident.trajectory.map((t) => (
-                      <tr key={t.step}>
-                        <td className="px-3 py-2.5 font-mono tabular-nums">#{t.step}</td>
-                        <td className="px-3 py-2.5 font-medium">{t.phase}</td>
-                        <td className="px-3 py-2.5">
-                          <div className="font-mono text-[var(--accent)] flex items-center gap-1">
-                            <Terminal className="h-3 w-3" />
-                            {t.tool}
-                          </div>
-                          <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                            {t.argumentsSummary}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5 text-[var(--text-secondary)]">
-                          {t.resultSummary}
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <StatusBadge status={t.guardrailDecision} />
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono text-[11.5px] tabular-nums text-[var(--text-secondary)]">
-                          {t.durationMs}ms · {t.tokens} tok
-                        </td>
+                <div className="ops-table-wrap">
+                  <table className="ops-table min-w-[780px]">
+                    <thead>
+                      <tr>
+                        <th className="px-4 whitespace-nowrap">Step</th>
+                        <th className="px-4 whitespace-nowrap">Phase</th>
+                        <th className="px-4 whitespace-nowrap">Tool &amp; Args</th>
+                        <th className="px-4 whitespace-nowrap">Result</th>
+                        <th className="px-4 whitespace-nowrap">Guardrail</th>
+                        <th className="px-4 text-right whitespace-nowrap">Latency / Tokens</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {incident.trajectory.map((t) => (
+                        <tr key={t.step}>
+                          <td className="px-4 font-mono tabular-nums whitespace-nowrap">
+                            #{t.step}
+                          </td>
+                          <td className="px-4 font-medium whitespace-nowrap">{t.phase}</td>
+                          <td className="px-4">
+                            <div className="font-mono text-[13px] text-[var(--accent)] flex items-center gap-1.5">
+                              <Terminal className="h-3.5 w-3.5 shrink-0" />
+                              {t.tool}
+                            </div>
+                            <div className="font-mono text-[12px] text-[var(--text-muted)] [overflow-wrap:anywhere]">
+                              {t.argumentsSummary}
+                            </div>
+                          </td>
+                          <td className="px-4 text-[13px] text-[var(--text-muted)]">
+                            {t.resultSummary}
+                          </td>
+                          <td className="px-4 whitespace-nowrap">
+                            <StatusBadge status={t.guardrailDecision} />
+                          </td>
+                          <td className="px-4 text-right font-mono text-[12px] tabular-nums text-[var(--text-muted)] whitespace-nowrap">
+                            {t.durationMs}ms · {t.tokens} tok
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           )}
 
           {/* TAB 6: AUDIT TIMELINE */}
           {activeTab === "audit" && (
-            <div className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] divide-y divide-[var(--border-hairline)]">
+            <div
+              role="tabpanel"
+              id="panel-audit"
+              aria-labelledby="tab-audit"
+              className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] divide-y divide-[var(--border)]"
+            >
               {incident.audit.map((ev) => (
-                <div key={ev.id} className="px-4 py-3 flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" />
-                      <span className="font-mono text-[12px] font-semibold">
+                <div
+                  key={ev.id}
+                  className="px-5 py-3.5 flex flex-wrap items-start justify-between gap-3"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <ShieldCheck className="h-4 w-4 text-[var(--accent)] shrink-0" />
+                      <span className="font-mono text-[13px] font-semibold text-[var(--text)]">
                         {ev.eventType}
                       </span>
-                      <span className="text-[12px] text-[var(--text-secondary)]">
+                      <span className="text-[12.5px] text-[var(--text-muted)]">
                         by {ev.actor} ({ev.role})
                       </span>
                       {ev.beforeAfter && (
-                        <span className="font-mono text-[11px] rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 border border-[var(--border-hairline)]">
+                        <span className="ops-chip ops-chip-neutral font-mono">
                           {ev.beforeAfter}
                         </span>
                       )}
                     </div>
-                    <p className="text-[12.5px] text-[var(--text-primary)] pl-5">{ev.note}</p>
+                    <p className="text-[13.5px] text-[var(--text)] pl-6">{ev.note}</p>
                   </div>
                   <BSTTime iso={ev.timestamp} />
                 </div>

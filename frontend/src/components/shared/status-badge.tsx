@@ -2,7 +2,7 @@
 
 import { cn } from "@/lib/utils";
 
-type StatusTone = "ok" | "warn" | "crit" | "neutral";
+type StatusTone = "ok" | "warn" | "danger" | "neutral";
 
 function resolveTone(status: string): StatusTone {
   switch (status) {
@@ -30,7 +30,7 @@ function resolveTone(status: string): StatusTone {
     case "refused":
     case "OPEN":
     case "degraded":
-      return "crit";
+      return "danger";
     default:
       return "neutral";
   }
@@ -45,16 +45,16 @@ export function StatusBadge({
 }) {
   const tone = resolveTone(status);
   const toneClasses: Record<StatusTone, string> = {
-    ok: "bg-[var(--status-ok-bg)] text-[var(--status-ok-text)] border-[var(--status-ok-border)]",
-    warn: "bg-[var(--status-warn-bg)] text-[var(--status-warn-text)] border-[var(--status-warn-border)]",
-    crit: "bg-[var(--status-crit-bg)] text-[var(--status-crit-text)] border-[var(--status-crit-border)]",
-    neutral: "bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-hairline)]",
+    ok: "ops-chip-ok",
+    warn: "ops-chip-warn",
+    danger: "ops-chip-danger",
+    neutral: "ops-chip-neutral",
   };
 
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-[4px] border px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none tracking-tight",
+        "ops-chip font-mono tracking-tight",
         toneClasses[tone],
         className
       )}

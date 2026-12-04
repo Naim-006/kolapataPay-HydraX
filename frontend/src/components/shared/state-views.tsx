@@ -4,14 +4,14 @@ import { AlertTriangle, RefreshCw, ShieldAlert } from "lucide-react";
 
 export function LoadingRows({ rows = 5 }: { rows?: number }) {
   return (
-    <div className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] divide-y divide-[var(--border-hairline)]">
+    <div className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] divide-y divide-[var(--border)]">
       {Array.from({ length: rows }).map((_, i) => (
-        <div key={i} className="flex items-center justify-between px-4 py-3">
-          <div className="h-3.5 w-40 rounded bg-[var(--bg-subtle)]" />
+        <div key={i} className="flex items-center justify-between px-4 py-3.5">
+          <div className="h-3.5 w-40 rounded bg-[var(--surface-2)]" />
           <div className="flex items-center gap-4">
-            <div className="h-3.5 w-16 rounded bg-[var(--bg-subtle)]" />
-            <div className="h-3.5 w-20 rounded bg-[var(--bg-subtle)]" />
-            <div className="h-3.5 w-14 rounded bg-[var(--bg-subtle)]" />
+            <div className="h-3.5 w-16 rounded bg-[var(--surface-2)]" />
+            <div className="h-3.5 w-20 rounded bg-[var(--surface-2)]" />
+            <div className="h-3.5 w-14 rounded bg-[var(--surface-2)]" />
           </div>
         </div>
       ))}
@@ -31,16 +31,16 @@ export function EmptyState({
   onAction?: () => void;
 }) {
   return (
-    <div className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-10 text-center">
-      <p className="text-[14px] font-semibold text-[var(--text-primary)]">{title}</p>
-      <p className="mt-1 text-[13px] text-[var(--text-secondary)] max-w-md mx-auto">
+    <div className="ops-card py-10 text-center">
+      <p className="text-[14px] font-semibold text-[var(--text)]">{title}</p>
+      <p className="mt-1 text-[13px] text-[var(--text-muted)] max-w-md mx-auto">
         {description}
       </p>
       {actionLabel && onAction && (
         <button
           type="button"
           onClick={onAction}
-          className="mt-4 inline-flex items-center rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--border-hairline)]"
+          className="ops-btn mt-4"
         >
           {actionLabel}
         </button>
@@ -61,20 +61,20 @@ export function ErrorBanner({
   onRetry?: () => void;
 }) {
   return (
-    <div className="rounded-[6px] border border-[var(--status-crit-border)] bg-[var(--status-crit-bg)] px-4 py-3 flex items-start justify-between gap-4">
+    <div className="rounded-[12px] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3.5 flex items-start justify-between gap-4">
       <div className="flex items-start gap-2.5">
-        <ShieldAlert className="h-4 w-4 text-[var(--status-crit-text)] mt-0.5 shrink-0" />
+        <ShieldAlert className="h-4 w-4 text-[var(--danger)] mt-0.5 shrink-0" />
         <div>
           <div className="flex items-center gap-2">
-            <span className="font-mono text-[11px] font-semibold text-[var(--status-crit-text)]">
+            <span className="font-mono text-[12px] font-semibold text-[var(--danger)]">
               {code}
             </span>
-            <span className="text-[13px] font-medium text-[var(--status-crit-text)]">
+            <span className="text-[13.5px] font-medium text-[var(--danger)]">
               {message}
             </span>
           </div>
           {detail && (
-            <p className="mt-0.5 text-[12.5px] text-[var(--text-secondary)]">{detail}</p>
+            <p className="mt-0.5 text-[12.5px] text-[var(--text-muted)]">{detail}</p>
           )}
         </div>
       </div>
@@ -82,9 +82,9 @@ export function ErrorBanner({
         <button
           type="button"
           onClick={onRetry}
-          className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--status-crit-border)] bg-[var(--bg-surface)] px-2.5 py-1 text-[12px] font-medium text-[var(--status-crit-text)] hover:bg-[var(--bg-subtle)] shrink-0"
+          className="ops-btn ops-btn-danger shrink-0"
         >
-          <RefreshCw className="h-3 w-3" />
+          <RefreshCw className="h-3.5 w-3.5" />
           Retry
         </button>
       )}
@@ -102,22 +102,22 @@ export function NeedsReviewCallout({
   onResolveClick?: () => void;
 }) {
   return (
-    <div className="rounded-[6px] border border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] px-4 py-3">
+    <div className="rounded-[12px] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3.5">
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-start gap-2.5">
-          <AlertTriangle className="h-4 w-4 text-[var(--status-warn-text)] mt-0.5 shrink-0" />
+          <AlertTriangle className="h-4 w-4 text-[var(--warn)] mt-0.5 shrink-0" />
           <div>
             <div className="flex items-center gap-2">
-              <span className="font-mono text-[11px] font-semibold text-[var(--status-warn-text)]">
+              <span className="font-mono text-[12px] font-semibold text-[var(--warn)]">
                 NEEDS_REVIEW
               </span>
-              <span className="text-[13px] font-semibold text-[var(--text-primary)]">
+              <span className="text-[13.5px] font-semibold text-[var(--text)]">
                 Honest uncertainty — human inspection required
               </span>
             </div>
-            <p className="mt-1 text-[13px] text-[var(--text-secondary)]">{reason}</p>
+            <p className="mt-1 text-[13px] text-[var(--text-muted)]">{reason}</p>
             {missingItems.length > 0 && (
-              <ul className="mt-2 space-y-1 text-[12.5px] text-[var(--text-secondary)] list-disc list-inside font-mono">
+              <ul className="mt-2 space-y-1 text-[12.5px] text-[var(--text-muted)] list-disc list-inside font-mono">
                 {missingItems.map((item, idx) => (
                   <li key={idx}>{item}</li>
                 ))}
@@ -129,7 +129,7 @@ export function NeedsReviewCallout({
           <button
             type="button"
             onClick={onResolveClick}
-            className="rounded-[4px] border border-[var(--status-warn-border)] bg-[var(--bg-surface)] px-2.5 py-1 text-[12px] font-medium text-[var(--status-warn-text)] hover:bg-[var(--bg-subtle)] shrink-0"
+            className="ops-btn shrink-0 border-[var(--warn-border)] text-[var(--warn)]"
           >
             Supply Operator Input
           </button>

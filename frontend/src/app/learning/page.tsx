@@ -10,67 +10,86 @@ export default function LearningPage() {
 
   return (
     <div className="space-y-6">
-      <div className="border-b border-[var(--border-hairline)] pb-4 flex items-center justify-between">
+      <div className="border-b border-[var(--border)] pb-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-[20px] font-semibold tracking-tight">
-              Calibration &amp; Learning (R14)
-            </h1>
+          <div className="flex items-center gap-3">
+            <h1 className="page-title">Calibration &amp; Learning (R14)</h1>
             <ProvenanceBadge kind={m.provenance} />
           </div>
-          <p className="mt-0.5 text-[13px] text-[var(--text-secondary)]">
+          <p className="mt-1 text-[14px] text-[var(--text-muted)]">
             Attribution precision, correct-abstention rate, evidence-path validity, operator
             corrections, and post-incident reviews.
           </p>
         </div>
       </div>
 
-      {/* Compact Calibration Table (not 4 big KPI cards) */}
-      <div className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
-        <table className="w-full text-left border-collapse">
+      {/* Compact Calibration Table */}
+      <div className="ops-table-wrap">
+        <table className="ops-table min-w-[740px]">
           <thead>
-            <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
-              <th className="px-4 py-2 micro-label">Calibration Metric</th>
-              <th className="px-4 py-2 micro-label text-right">Measured Value</th>
-              <th className="px-4 py-2 micro-label text-right">Sample</th>
-              <th className="px-4 py-2 micro-label">Definition</th>
+            <tr>
+              <th className="px-4 whitespace-nowrap">Calibration Metric</th>
+              <th className="px-4 text-right whitespace-nowrap">Measured Value</th>
+              <th className="px-4 text-right whitespace-nowrap">Sample</th>
+              <th className="px-4 whitespace-nowrap">Definition</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[var(--border-hairline)] text-[13px]">
+          <tbody>
             <tr>
-              <td className="px-4 py-2.5 font-medium">Attribution Precision</td>
-              <td className="px-4 py-2.5 text-right font-mono font-semibold tabular-nums">
+              <td className="px-4 font-medium text-[var(--text)] whitespace-nowrap">
+                Attribution Precision
+              </td>
+              <td className="px-4 text-right font-mono font-semibold tabular-nums whitespace-nowrap text-[var(--text)]">
                 {m.attributionPrecisionPct}%
               </td>
-              <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+              <td className="px-4 text-right font-mono text-[13px] tabular-nums text-[var(--text-muted)] whitespace-nowrap">
                 {m.totalEvaluatedIncidents} incidents
               </td>
-              <td className="px-4 py-2.5 text-[var(--text-secondary)]">
-                Proposed object/field/commit confirmed without operator override
+              <td className="px-4 text-[13px] text-[var(--text-muted)]">
+                <span
+                  title="Proposed object/field/commit confirmed without operator override"
+                  className="line-clamp-2"
+                >
+                  Proposed object/field/commit confirmed without operator override
+                </span>
               </td>
             </tr>
             <tr>
-              <td className="px-4 py-2.5 font-medium">Correct-Abstention Rate</td>
-              <td className="px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-[var(--status-ok-text)]">
+              <td className="px-4 font-medium text-[var(--text)] whitespace-nowrap">
+                Correct-Abstention Rate
+              </td>
+              <td className="px-4 text-right font-mono font-semibold tabular-nums whitespace-nowrap text-[var(--ok)]">
                 {m.correctAbstentionRatePct}%
               </td>
-              <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+              <td className="px-4 text-right font-mono text-[13px] tabular-nums text-[var(--text-muted)] whitespace-nowrap">
                 blind-spot cases
               </td>
-              <td className="px-4 py-2.5 text-[var(--text-secondary)]">
-                Declined to attribute (NEEDS_REVIEW) when evidence had gaps
+              <td className="px-4 text-[13px] text-[var(--text-muted)]">
+                <span
+                  title="Declined to attribute (NEEDS_REVIEW) when evidence had gaps"
+                  className="line-clamp-2"
+                >
+                  Declined to attribute (NEEDS_REVIEW) when evidence had gaps
+                </span>
               </td>
             </tr>
             <tr>
-              <td className="px-4 py-2.5 font-medium">Evidence-Path Validity</td>
-              <td className="px-4 py-2.5 text-right font-mono font-semibold tabular-nums">
+              <td className="px-4 font-medium text-[var(--text)] whitespace-nowrap">
+                Evidence-Path Validity
+              </td>
+              <td className="px-4 text-right font-mono font-semibold tabular-nums whitespace-nowrap text-[var(--text)]">
                 {m.evidencePathValidityPct}%
               </td>
-              <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+              <td className="px-4 text-right font-mono text-[13px] tabular-nums text-[var(--text-muted)] whitespace-nowrap">
                 cited IDs
               </td>
-              <td className="px-4 py-2.5 text-[var(--text-secondary)]">
-                Cited metric/log/trace/change IDs resolved in store (0 hallucinated IDs)
+              <td className="px-4 text-[13px] text-[var(--text-muted)]">
+                <span
+                  title="Cited metric/log/trace/change IDs resolved in store (0 hallucinated IDs)"
+                  className="line-clamp-2"
+                >
+                  Cited metric/log/trace/change IDs resolved in store (0 hallucinated IDs)
+                </span>
               </td>
             </tr>
           </tbody>
@@ -78,36 +97,44 @@ export default function LearningPage() {
       </div>
 
       {/* Operator Corrections Reused */}
-      <section className="space-y-2.5">
-        <h2 className="text-[14px] font-semibold">
+      <section className="space-y-3">
+        <h2 className="section-title">
           Operator Corrections Reused in Later Decisions
         </h2>
-        <div className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] divide-y divide-[var(--border-hairline)]">
+        <div className="space-y-3">
           {m.corrections.map((c) => (
-            <div key={c.id} className="p-4 space-y-1.5">
+            <div key={c.id} className="ops-card space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-[12px] font-semibold">{c.id}</span>
-                  <span className="font-mono text-[12px] text-[var(--accent)]">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="font-mono text-[13px] font-semibold text-[var(--text)]">
+                    {c.id}
+                  </span>
+                  <span className="font-mono text-[13px] text-[var(--accent)]">
                     {c.incidentId}
                   </span>
-                  <span className="text-[12px] text-[var(--text-secondary)]">
+                  <span className="text-[12.5px] text-[var(--text-muted)]">
                     by {c.operator}
                   </span>
                 </div>
                 <BSTTime iso={c.timestamp} />
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12.5px] pt-1">
-                <div className="rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2">
-                  <span className="micro-label">Original Agent Output: </span>
-                  <span className="text-[var(--text-secondary)]">{c.original}</span>
+
+              <div className="grid grid-cols-1 min-[900px]:grid-cols-2 gap-3">
+                <div className="rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] p-3.5 space-y-1">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                    Original Agent Output
+                  </div>
+                  <p className="text-[13.5px] text-[var(--text-muted)]">{c.original}</p>
                 </div>
-                <div className="rounded-[4px] border border-[var(--status-ok-border)] bg-[var(--status-ok-bg)] p-2">
-                  <span className="micro-label">Operator Correction: </span>
-                  <span className="text-[var(--text-primary)]">{c.corrected}</span>
+                <div className="rounded-[8px] border border-[var(--ok-border)] border-l-[3px] border-l-[var(--ok)] bg-[var(--ok-bg)] p-3.5 space-y-1">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--ok)]">
+                    Operator Correction
+                  </div>
+                  <p className="text-[13.5px] text-[var(--text)]">{c.corrected}</p>
                 </div>
               </div>
-              <div className="font-mono text-[11.5px] text-[var(--accent)]">
+
+              <div className="font-mono text-[12px] text-[var(--text-muted)]">
                 Reused in: {c.reusedIn}
               </div>
             </div>
@@ -116,20 +143,27 @@ export default function LearningPage() {
       </section>
 
       {/* Post-Incident Reviews */}
-      <section className="space-y-2.5">
-        <h2 className="text-[14px] font-semibold">Generated Post-Incident Reviews (PIRs)</h2>
-        <div className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] divide-y divide-[var(--border-hairline)]">
+      <section className="space-y-3">
+        <h2 className="section-title">Generated Post-Incident Reviews (PIRs)</h2>
+        <div className="space-y-3">
           {m.pirs.map((p) => (
-            <div key={p.id} className="p-4 flex flex-wrap items-start justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-[12px] font-semibold">{p.id}</span>
-                  <span className="font-medium">{p.title}</span>
+            <div
+              key={p.id}
+              className="ops-card flex flex-wrap items-start justify-between gap-4"
+            >
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="font-mono text-[13px] font-semibold text-[var(--text)]">
+                    {p.id}
+                  </span>
+                  <span className="text-[14px] font-medium text-[var(--text)]">
+                    {p.title}
+                  </span>
                 </div>
-                <p className="text-[12.5px] text-[var(--text-secondary)]">{p.summary}</p>
+                <p className="text-[13px] text-[var(--text-muted)]">{p.summary}</p>
               </div>
-              <div className="text-right font-mono text-[12px]">
-                <div>Budget consumed: {p.budgetConsumedPct}%</div>
+              <div className="text-right font-mono text-[12px] text-[var(--text-muted)] space-y-1 shrink-0">
+                <div className="tabular-nums">Budget consumed: {p.budgetConsumedPct}%</div>
                 <BSTTime iso={p.closedAt} />
               </div>
             </div>
