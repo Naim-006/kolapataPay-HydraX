@@ -103,7 +103,8 @@ class LLMAdapter:
             '{"phase":"PLAN","raw_output":"<JSON string matching AgentProposalOutput>","reasoning_summary":"..."} '
             "where AgentProposalOutput has ONLY keys: incident_id, ladder_level "
             '(one of: retry_with_backoff, refresh, circuit_break, fall_back, roll_back, quarantine, escalate), '
-            "action, target, field, to_value, evidence (non-empty list of exact strings copied verbatim from known_evidence_ids — NEVER invent IDs like id-1), "
+            "action (MUST be one of: open_revert_pr, roll_back, circuit_break, circuit_break_single_route, retry_with_backoff, refresh, fall_back, quarantine, load_shed, escalate), "
+            "target, field, to_value, evidence (non-empty list of exact strings copied verbatim from known_evidence_ids — NEVER invent IDs like id-1), "
             "idempotency_key, note. "
             f"Context: {json.dumps(safe_ctx)}"
         )
