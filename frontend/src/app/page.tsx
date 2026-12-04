@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronRight, ArrowUpRight } from "lucide-react";
 import { useOps } from "@/lib/ops-context";
+import { useI18n } from "@/i18n";
 import { BURN_TIERS_FIXTURE } from "@/lib/mock-data";
 import type { ViewMode } from "@/lib/schemas";
 import { cn } from "@/lib/utils";
@@ -19,6 +20,7 @@ import {
 
 export default function OverviewPage() {
   const { services, incidents, degradedReason, setDegradedReason } = useOps();
+  const { t } = useI18n();
   const [viewState, setViewState] = useState<ViewMode>("ready");
   const [expandedService, setExpandedService] = useState<string | null>("gateway-edge");
   const [pathFilter, setPathFilter] = useState<"all" | "edge" | "off_edge">("all");
@@ -37,23 +39,22 @@ export default function OverviewPage() {
   const showProvenanceCol = provenanceSet.length > 1;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       {/* Page Header */}
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border)] pb-5">
         <div>
-          <div className="flex items-center gap-3">
-            <h1 className="page-title">Service Mesh SLO Overview</h1>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="page-title">{t("overview.title")}</h1>
             <ProvenanceBadge kind={pageProvenance} />
           </div>
-          <p className="mt-1 text-[14px] text-[var(--text-muted)]">
-            Edge-path indicator, exclusion accounting, 30-day error budget, and 4-tier
-            multi-window burn ladder.
+          <p className="mt-1.5 text-[14px] text-[var(--text-muted)]">
+            {t("overview.subtitle")}
           </p>
         </div>
 
         {/* View State Inspector */}
-        <div className="h-9 flex items-center gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 shrink-0">
-          <span className="micro-label whitespace-nowrap">View state</span>
+        <div className="h-10 flex items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] px-3 shrink-0">
+          <span className="micro-label whitespace-nowrap">{t("overview.viewState")}</span>
           <select
             aria-label="Preview view state"
             value={viewState}
@@ -66,7 +67,7 @@ export default function OverviewPage() {
                 setDegradedReason(null);
               }
             }}
-            className="border-0 bg-transparent min-h-0 h-8 pr-1 font-mono text-[12.5px] text-[var(--text)] focus:outline-none cursor-pointer"
+            className="border-0 bg-transparent min-h-0 h-9 pr-1 font-mono text-[13.5px] text-[var(--text)] focus:outline-none cursor-pointer"
           >
             <option value="ready">ready</option>
             <option value="loading">loading</option>
@@ -84,17 +85,18 @@ export default function OverviewPage() {
       {effectiveState === "error" && (
         <ErrorBanner
           code="PROMETHEUS_QUERY_FAILED"
-          message="Failed to evaluate 5m/1h burn windows from telemetry store."
-          detail="Upstream /api/v1/slo returned HTTP 503. Existing audit records remain readable."
+          message={t("overview.errorMsg")}
+          detail={t("overview.errorDetail")}
+          retryLabel={t("state.retry")}
           onRetry={() => setViewState("ready")}
         />
       )}
 
       {effectiveState === "empty" && (
         <EmptyState
-          title="No telemetry ingested for this window"
-          description="Select a scenario fixture in Scenario Runner or connect a local OpenTelemetry Collector to populate service SLIs."
-          actionLabel="Restore fixture data"
+          title={t("overview.emptyTitle")}
+          description={t("overview.emptyDesc")}
+          actionLabel={t("overview.emptyAction")}
           onAction={() => setViewState("ready")}
         />
       )}
@@ -105,6 +107,8 @@ export default function OverviewPage() {
         <>
           {effectiveState === "needs_review" && (
             <NeedsReviewCallout
+              heading={t("state.needsReviewHeading")}
+              resolveLabel={t("state.supplyOperatorInput")}
               reason="INC-006 (kyc-service) has a 90s scrape gap and sampled-out traces; attribution declined."
               missingItems={[
                 "TraceQL spans for 18:08-18:10 BST",
@@ -116,70 +120,74 @@ export default function OverviewPage() {
           {/* Section 1: Active Alerts & Incidents */}
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-4">
-              <h2 className="section-title">Active Incidents &amp; Alerts</h2>
-              <span className="font-mono text-[12px] text-[var(--text-muted)] tabular-nums">
+              <h2 className="section-title">{t("overview.activeIncidents")}</h2>
+              <span className="text-[13px] text-[var(--text-muted)] tabular-nums">
                 {incidents.length} tracked ·{" "}
                 {incidents.filter((i) => i.status !== "RESOLVED").length} open
               </span>
             </div>
 
             <div className="ops-table-wrap">
-              <table className="ops-table min-w-[1070px]">
+              <table className="ops-table min-w-[1190px]">
                 <colgroup>
-                  <col className="w-[90px]" />
-                  <col className="w-[128px]" />
-                  <col className="w-[170px]" />
-                  <col className="min-w-[240px]" />
-                  <col className="w-[170px]" />
-                  <col className="w-[90px]" />
+                  <col className="w-[100px]" />
                   <col className="w-[130px]" />
-                  <col className="w-[80px]" />
+                  <col className="w-[190px]" />
+                  <col className="min-w-[260px]" />
+                  <col className="w-[190px]" />
+                  <col className="w-[110px]" />
+                  <col className="w-[150px]" />
+                  <col className="w-[90px]" />
                 </colgroup>
                 <thead>
                   <tr>
-                    <th className="px-3 whitespace-nowrap">ID</th>
-                    <th className="px-3 whitespace-nowrap">Severity</th>
-                    <th className="px-3 whitespace-nowrap">Status</th>
-                    <th className="px-3 whitespace-nowrap">Summary</th>
+                    <th className="px-4 whitespace-nowrap">{t("overview.col.id")}</th>
+                    <th className="px-4 whitespace-nowrap">{t("overview.col.severity")}</th>
+                    <th className="px-4 whitespace-nowrap">{t("overview.col.status")}</th>
+                    <th className="px-4 whitespace-nowrap">{t("overview.col.summary")}</th>
                     <th
-                      className="px-3 text-right whitespace-nowrap"
-                      title="Failure rate seen by users at the edge vs inside the mesh"
+                      className="px-4 text-right whitespace-nowrap"
+                      title={t("overview.tip.edgeVsInternal")}
                     >
-                      Edge vs Internal
+                      {t("overview.col.edgeVsInternal")}
                     </th>
                     <th
-                      className="px-3 text-right whitespace-nowrap"
-                      title="How much the agent may do alone: L0 none ... L3 most"
+                      className="px-4 text-right whitespace-nowrap"
+                      title={t("overview.tip.autonomy")}
                     >
-                      Autonomy
+                      {t("overview.col.autonomy")}
                     </th>
-                    <th className="px-3 text-right whitespace-nowrap">Updated (BST)</th>
-                    <th className="px-3 text-right whitespace-nowrap">Open</th>
+                    <th className="px-4 text-right whitespace-nowrap">
+                      {t("overview.col.updated")}
+                    </th>
+                    <th className="px-4 text-right whitespace-nowrap">
+                      {t("overview.col.open")}
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
                   {incidents.map((inc) => (
                     <tr key={inc.id}>
-                      <td className="px-3 font-mono text-[13px] font-medium whitespace-nowrap">
+                      <td className="px-4 font-mono text-[14.5px] font-medium whitespace-nowrap">
                         <Link
                           href={`/incidents/${inc.id}`}
-                          className="text-[var(--accent)] hover:underline"
+                          className="text-[var(--text)] hover:underline"
                         >
                           {inc.id}
                         </Link>
                       </td>
-                      <td className="px-3 whitespace-nowrap">
+                      <td className="px-4 whitespace-nowrap">
                         <StatusBadge status={inc.severity} />
                       </td>
-                      <td className="px-3 whitespace-nowrap">
-                        <StatusBadge status={inc.status} />
+                      <td className="px-4 whitespace-nowrap">
+                        <StatusBadge status={inc.status} variant="dot" />
                       </td>
-                      <td className="px-3 text-[13.5px] text-[var(--text)]">
+                      <td className="px-4 text-[15px] text-[var(--text)]">
                         <span title={inc.title} className="line-clamp-2">
                           {inc.title}
                         </span>
                       </td>
-                      <td className="px-3 text-right font-mono text-[13px] tabular-nums whitespace-nowrap">
+                      <td className="px-4 text-right text-[14.5px] tabular-nums whitespace-nowrap">
                         <span className="text-[var(--text)]">
                           {inc.userVisibleErrorRate !== null
                             ? `${inc.userVisibleErrorRate.toFixed(2)}%`
@@ -189,19 +197,19 @@ export default function OverviewPage() {
                           / {inc.internalErrorRate.toFixed(1)}%
                         </span>
                       </td>
-                      <td className="px-3 text-right font-mono text-[13px] tabular-nums whitespace-nowrap text-[var(--text)]">
+                      <td className="px-4 text-right text-[14.5px] tabular-nums whitespace-nowrap text-[var(--text)]">
                         {inc.autonomyLevel}
                       </td>
-                      <td className="px-3 text-right whitespace-nowrap">
+                      <td className="px-4 text-right whitespace-nowrap">
                         <BSTTime iso={inc.updatedAt} timeOnly />
                       </td>
-                      <td className="px-3 text-right whitespace-nowrap">
+                      <td className="px-4 text-right whitespace-nowrap">
                         <Link
                           href={`/incidents/${inc.id}`}
-                          className="inline-flex items-center gap-0.5 text-[13px] font-medium text-[var(--accent)] hover:underline"
+                          className="inline-flex items-center gap-1 text-[14px] font-medium text-[var(--accent)] hover:underline"
                         >
-                          Inspect
-                          <ArrowUpRight className="h-3.5 w-3.5" />
+                          {t("overview.inspect")}
+                          <ArrowUpRight className="h-4 w-4" />
                         </Link>
                       </td>
                     </tr>
@@ -215,18 +223,15 @@ export default function OverviewPage() {
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="section-title">
-                  Per-Service SLI, Exclusions &amp; 30-Day Error Budget
-                </h2>
-                <p className="text-[13px] text-[var(--text-muted)]">
-                  Click any edge service row to inspect excluded requests and the SLI
-                  without exclusions.
+                <h2 className="section-title">{t("overview.sliSectionTitle")}</h2>
+                <p className="mt-0.5 text-[14px] text-[var(--text-muted)]">
+                  {t("overview.sliSectionDesc")}
                 </p>
               </div>
               <div
                 role="group"
                 aria-label="Filter services by path"
-                className="flex items-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] p-1 gap-0.5"
+                className="ops-glass inline-flex items-center rounded-[12px] p-1 gap-1"
               >
                 {(["all", "edge", "off_edge"] as const).map((f) => (
                   <button
@@ -234,72 +239,74 @@ export default function OverviewPage() {
                     type="button"
                     onClick={() => setPathFilter(f)}
                     className={cn(
-                      "rounded-[6px] px-3 py-1 text-[12.5px] font-medium whitespace-nowrap transition-colors",
+                      "rounded-[8px] px-3 py-1.5 text-[13.5px] font-medium whitespace-nowrap border transition-colors",
                       pathFilter === f
-                        ? "bg-[var(--accent-bg)] text-[var(--accent)]"
-                        : "text-[var(--text-muted)] hover:text-[var(--text)]"
+                        ? "bg-[var(--accent-bg)] text-[var(--accent)] border-[var(--accent-border)]"
+                        : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]"
                     )}
                   >
                     {f === "all"
-                      ? "All (8)"
+                      ? `${t("overview.filter.all")} (8)`
                       : f === "edge"
-                        ? "Edge Path (5)"
-                        : "Off-Edge (3)"}
+                        ? `${t("overview.filter.edge")} (5)`
+                        : `${t("overview.filter.offEdge")} (3)`}
                   </button>
                 ))}
               </div>
             </div>
 
             <div className="ops-table-wrap">
-              <table className="ops-table min-w-[920px]">
+              <table className="ops-table min-w-[1044px]">
                 <colgroup>
                   <col className="w-[44px]" />
-                  <col className="min-w-[200px]" />
-                  <col className="w-[95px]" />
-                  <col className="w-[85px]" />
-                  <col className="w-[135px]" />
-                  <col className="w-[105px]" />
-                  <col className="w-[170px]" />
-                  <col className="w-[150px]" />
-                  {showProvenanceCol && <col className="w-[115px]" />}
+                  <col className="min-w-[220px]" />
+                  <col className="w-[100px]" />
+                  <col className="w-[90px]" />
+                  <col className="w-[140px]" />
+                  <col className="w-[110px]" />
+                  <col className="w-[180px]" />
+                  <col className="w-[160px]" />
+                  {showProvenanceCol && <col className="w-[130px]" />}
                 </colgroup>
                 <thead>
                   <tr>
                     <th className="px-3 w-[44px]" aria-label="Expand exclusions" />
-                    <th className="px-4 whitespace-nowrap">Service</th>
-                    <th className="px-4 whitespace-nowrap">Path</th>
+                    <th className="px-4 whitespace-nowrap">{t("overview.col.service")}</th>
+                    <th className="px-4 whitespace-nowrap">{t("overview.col.path")}</th>
                     <th
                       className="px-4 text-right whitespace-nowrap"
-                      title="Target reliability for this service"
+                      title={t("overview.tip.slo")}
                     >
-                      SLO
+                      {t("overview.col.slo")}
                     </th>
                     <th
                       className="px-4 text-right whitespace-nowrap"
-                      title="Reliability users actually experienced, after exclusions"
+                      title={t("overview.tip.userVisibleSli")}
                     >
-                      User-Visible SLI
+                      {t("overview.col.userVisibleSli")}
                     </th>
                     <th
                       className="px-4 text-right whitespace-nowrap"
-                      title="Error rate before any exclusions"
+                      title={t("overview.tip.rawError")}
                     >
-                      Raw Error
+                      {t("overview.col.rawError")}
                     </th>
                     <th
                       className="px-4 text-right whitespace-nowrap"
-                      title="How much allowed error is left over the last 30 days"
+                      title={t("overview.tip.budgetLeft")}
                     >
-                      30d Budget Left
+                      {t("overview.col.budgetLeft")}
                     </th>
                     <th
                       className="px-4 text-right whitespace-nowrap"
-                      title="How fast the error budget is being used. 1x = on pace, higher = faster"
+                      title={t("overview.tip.burn")}
                     >
-                      Burn (1h / 5m)
+                      {t("overview.col.burn")}
                     </th>
                     {showProvenanceCol && (
-                      <th className="px-4 text-right whitespace-nowrap">Provenance</th>
+                      <th className="px-4 text-right whitespace-nowrap">
+                        {t("overview.col.provenance")}
+                      </th>
                     )}
                   </tr>
                 </thead>
@@ -310,6 +317,8 @@ export default function OverviewPage() {
                     const isBurning = svc.firingTier !== null;
                     const isSliBreached = svc.sli !== null && svc.sli < svc.objective;
                     const isLowBudget = svc.budgetRemainingPct < 80;
+                    const isWarnBudget =
+                      !isLowBudget && svc.budgetRemainingPct < 90;
 
                     return (
                       <React.Fragment key={svc.id}>
@@ -320,7 +329,7 @@ export default function OverviewPage() {
                           }
                           className={cn(
                             hasExclusions && "cursor-pointer",
-                            isExpanded && "bg-[var(--surface-2)]"
+                            isExpanded && "bg-[var(--glass-strong)]"
                           )}
                         >
                           <td className="px-3 text-center">
@@ -333,7 +342,7 @@ export default function OverviewPage() {
                                   e.stopPropagation();
                                   setExpandedService(isExpanded ? null : svc.id);
                                 }}
-                                className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--border)] hover:text-[var(--text)]"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-[var(--text-muted)] hover:bg-[var(--glass-strong)] hover:text-[var(--text)]"
                               >
                                 {isExpanded ? (
                                   <ChevronDown className="h-4 w-4" />
@@ -344,29 +353,31 @@ export default function OverviewPage() {
                             ) : null}
                           </td>
                           <td className="px-4">
-                            <div className="font-mono text-[14px] font-medium text-[var(--text)] whitespace-nowrap">
+                            <div className="text-[15.5px] font-semibold text-[var(--text)] whitespace-nowrap">
                               {svc.name}
                             </div>
-                            <div className="text-[12px] text-[var(--text-muted)] whitespace-nowrap">
+                            <div className="text-[12.5px] text-[var(--text-muted)] whitespace-nowrap">
                               {svc.team}
                             </div>
                           </td>
                           <td className="px-4 whitespace-nowrap">
                             <span
                               className={cn(
-                                "ops-chip font-mono",
+                                "ops-chip",
                                 svc.onEdgePath
-                                  ? "bg-[var(--surface-2)] text-[var(--text)] border-[var(--border-strong)]"
+                                  ? "bg-[var(--glass-strong)] text-[var(--text)] border-[var(--border-strong)]"
                                   : "ops-chip-neutral"
                               )}
                             >
-                              {svc.onEdgePath ? "edge" : "off-edge"}
+                              {svc.onEdgePath
+                                ? t("overview.path.edge")
+                                : t("overview.path.offEdge")}
                             </span>
                           </td>
-                          <td className="px-4 text-right font-mono text-[13.5px] tabular-nums whitespace-nowrap text-[var(--text)]">
+                          <td className="px-4 text-right text-[14.5px] tabular-nums whitespace-nowrap text-[var(--text)]">
                             {svc.objective.toFixed(2)}%
                           </td>
-                          <td className="px-4 text-right font-mono text-[13.5px] tabular-nums whitespace-nowrap">
+                          <td className="px-4 text-right text-[14.5px] tabular-nums whitespace-nowrap">
                             {svc.sli !== null ? (
                               <span
                                 className={cn(
@@ -378,19 +389,25 @@ export default function OverviewPage() {
                                 {svc.sli.toFixed(2)}%
                               </span>
                             ) : (
-                              <span className="text-[var(--text-muted)]">N/A (internal)</span>
+                              <span className="text-[var(--text-muted)]">
+                                {t("overview.sli.naInternal")}
+                              </span>
                             )}
                           </td>
-                          <td className="px-4 text-right font-mono text-[13.5px] tabular-nums whitespace-nowrap text-[var(--text-muted)]">
+                          <td className="px-4 text-right text-[14.5px] tabular-nums whitespace-nowrap text-[var(--text-muted)]">
                             {svc.rawErrorRate.toFixed(2)}%
                           </td>
-                          <td className="px-4 text-right font-mono text-[13.5px] tabular-nums whitespace-nowrap">
+                          <td className="px-4 text-right text-[14.5px] tabular-nums whitespace-nowrap">
                             <div className="inline-flex items-center gap-2.5">
                               <div className="ops-progress w-[56px]">
                                 <div
                                   className={cn(
                                     "ops-progress-fill",
-                                    isLowBudget ? "bg-[var(--danger)]" : "bg-[var(--ok)]"
+                                    isLowBudget
+                                      ? "bg-[var(--danger)]"
+                                      : isWarnBudget
+                                        ? "bg-[var(--warn)]"
+                                        : "bg-[var(--ok)]"
                                   )}
                                   style={{ width: `${svc.budgetRemainingPct}%` }}
                                 />
@@ -406,7 +423,7 @@ export default function OverviewPage() {
                               </span>
                             </div>
                           </td>
-                          <td className="px-4 text-right font-mono text-[13px] tabular-nums whitespace-nowrap">
+                          <td className="px-4 text-right text-[14px] tabular-nums whitespace-nowrap">
                             {svc.burnRate1h !== null && svc.burnRate5m !== null ? (
                               <span
                                 className={cn(
@@ -422,22 +439,28 @@ export default function OverviewPage() {
                             )}
                           </td>
                           {showProvenanceCol && (
-                            <td className="px-4 text-right font-mono text-[12px] text-[var(--text-muted)] whitespace-nowrap">
-                              {svc.provenance}
+                            <td className="px-4 text-right whitespace-nowrap">
+                              {svc.provenance !== pageProvenance ? (
+                                <ProvenanceBadge kind={svc.provenance} />
+                              ) : (
+                                <span className="text-[12.5px] text-[var(--text-muted)]">
+                                  {svc.provenance}
+                                </span>
+                              )}
                             </td>
                           )}
                         </tr>
 
                         {/* Expanded Exclusions Breakdown */}
                         {isExpanded && hasExclusions && (
-                          <tr className="bg-[var(--surface-2)] hover:!bg-[var(--surface-2)]">
+                          <tr className="bg-[var(--glass-strong)] hover:!bg-[var(--glass-strong)]">
                             <td
                               colSpan={showProvenanceCol ? 9 : 8}
-                              className="p-0 border-l-[3px] border-l-[var(--accent)]"
+                              className="p-0 h-auto border-l-[3px] border-l-[var(--accent)]"
                             >
                               <div className="px-6 py-4 space-y-3">
                                 <div className="micro-label">
-                                  Exclusion Accounting for {svc.name} (
+                                  {t("overview.exclusions.heading")} {svc.name} (
                                   {svc.requestsUserVisible.toLocaleString()} user-visible /{" "}
                                   {svc.requestsTotal.toLocaleString()} total)
                                 </div>
@@ -445,29 +468,29 @@ export default function OverviewPage() {
                                   {svc.exclusions.map((ex) => (
                                     <div
                                       key={ex.rule}
-                                      className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 flex flex-col justify-between"
+                                      className="rounded-[12px] border border-[var(--border)] bg-[var(--glass)] p-4 flex flex-col justify-between"
                                     >
                                       <div>
                                         <div className="flex items-center justify-between gap-2">
-                                          <span className="font-mono text-[13px] font-medium text-[var(--text)]">
+                                          <span className="font-mono text-[14px] font-medium text-[var(--text)]">
                                             {ex.rule}
                                           </span>
-                                          <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)] whitespace-nowrap">
+                                          <span className="text-[13px] tabular-nums text-[var(--text-muted)] whitespace-nowrap">
                                             -{ex.removedCount.toLocaleString()} reqs
                                           </span>
                                         </div>
                                         <p
                                           title={ex.reason}
-                                          className="mt-1.5 text-[12.5px] text-[var(--text-muted)] line-clamp-2"
+                                          className="mt-1.5 text-[13.5px] text-[var(--text-muted)] line-clamp-2"
                                         >
                                           {ex.reason}
                                         </p>
                                       </div>
-                                      <div className="mt-3 pt-2.5 border-t border-[var(--border)] flex items-center justify-between text-[12px]">
+                                      <div className="mt-3 pt-2.5 border-t border-[var(--border)] flex items-center justify-between text-[13px]">
                                         <span className="text-[var(--text-muted)]">
-                                          SLI without rule:
+                                          {t("overview.exclusions.sliWithout")}
                                         </span>
-                                        <span className="font-mono text-[13px] tabular-nums font-medium text-[var(--text)]">
+                                        <span className="text-[14.5px] tabular-nums font-semibold text-[var(--text)]">
                                           {ex.sliWithoutExclusion.toFixed(2)}%
                                         </span>
                                       </div>
@@ -489,46 +512,52 @@ export default function OverviewPage() {
           {/* Section 3: 4-Tier Multi-Window Burn Rate Ladder */}
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="section-title">
-                4-Tier Multi-Window Burn Ladder (payments-api)
-              </h2>
-              <span className="text-[12.5px] text-[var(--text-muted)]">
-                Requires both long and short windows above threshold to fire
+              <h2 className="section-title">{t("overview.ladderTitle")}</h2>
+              <span className="text-[13.5px] text-[var(--text-muted)]">
+                {t("overview.ladderNote")}
               </span>
             </div>
 
             <div className="ops-table-wrap">
-              <table className="ops-table min-w-[700px]">
+              <table className="ops-table min-w-[740px]">
                 <thead>
                   <tr>
-                    <th className="px-4 whitespace-nowrap">Tier</th>
-                    <th className="px-4 whitespace-nowrap">Windows (Long / Short)</th>
-                    <th className="px-4 text-right whitespace-nowrap">Threshold</th>
-                    <th className="px-4 text-right whitespace-nowrap">Long Burn</th>
-                    <th className="px-4 text-right whitespace-nowrap">Short Burn</th>
-                    <th className="px-4 text-right whitespace-nowrap">State</th>
+                    <th className="px-4 whitespace-nowrap">{t("overview.col.tier")}</th>
+                    <th className="px-4 whitespace-nowrap">{t("overview.col.windows")}</th>
+                    <th className="px-4 text-right whitespace-nowrap">
+                      {t("overview.col.threshold")}
+                    </th>
+                    <th className="px-4 text-right whitespace-nowrap">
+                      {t("overview.col.longBurn")}
+                    </th>
+                    <th className="px-4 text-right whitespace-nowrap">
+                      {t("overview.col.shortBurn")}
+                    </th>
+                    <th className="px-4 text-right whitespace-nowrap">
+                      {t("overview.col.state")}
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {BURN_TIERS_FIXTURE.map((t) => (
-                    <tr key={t.tier}>
+                  {BURN_TIERS_FIXTURE.map((tRow) => (
+                    <tr key={tRow.tier}>
                       <td className="px-4 font-medium text-[var(--text)] whitespace-nowrap">
-                        {t.label}
+                        {tRow.label}
                       </td>
-                      <td className="px-4 font-mono text-[13px] text-[var(--text-muted)] whitespace-nowrap">
-                        {t.longWindow} &amp;&amp; {t.shortWindow}
+                      <td className="px-4 font-mono text-[14px] text-[var(--text-muted)] whitespace-nowrap">
+                        {tRow.longWindow} &amp;&amp; {tRow.shortWindow}
                       </td>
-                      <td className="px-4 text-right font-mono text-[13.5px] tabular-nums whitespace-nowrap">
-                        {t.threshold.toFixed(1)}x
+                      <td className="px-4 text-right text-[14.5px] tabular-nums whitespace-nowrap">
+                        {tRow.threshold.toFixed(1)}x
                       </td>
-                      <td className="px-4 text-right font-mono text-[13.5px] tabular-nums whitespace-nowrap">
-                        {t.longBurn.toFixed(1)}x
+                      <td className="px-4 text-right text-[14.5px] tabular-nums whitespace-nowrap">
+                        {tRow.longBurn.toFixed(1)}x
                       </td>
-                      <td className="px-4 text-right font-mono text-[13.5px] tabular-nums whitespace-nowrap">
-                        {t.shortBurn.toFixed(1)}x
+                      <td className="px-4 text-right text-[14.5px] tabular-nums whitespace-nowrap">
+                        {tRow.shortBurn.toFixed(1)}x
                       </td>
                       <td className="px-4 text-right whitespace-nowrap">
-                        <StatusBadge status={t.firing ? "FIRING" : "CLEARED"} />
+                        <StatusBadge status={tRow.firing ? "FIRING" : "CLEARED"} />
                       </td>
                     </tr>
                   ))}

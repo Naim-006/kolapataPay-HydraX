@@ -12,17 +12,12 @@ export function ProvenanceBadge({
 }) {
   const styles: Record<EvidenceKind, string> = {
     implemented: "ops-chip-ok",
-    measured:
-      "bg-[var(--accent-bg)] text-[var(--accent)] border-[var(--border-strong)]",
+    measured: "ops-chip-accent",
     simulated: "ops-chip-warn",
     proposed:
-      "bg-[var(--surface-2)] text-[var(--text)] border-[var(--border-strong)]",
+      "bg-[var(--glass-strong)] text-[var(--text)] border-[var(--border-strong)]",
     "fixture data": "ops-chip-neutral",
   };
 
-  return (
-    <span className={cn("ops-chip font-mono", styles[kind], className)}>
-      {kind}
-    </span>
-  );
+  return <span className={cn("ops-chip", styles[kind], className)}>{kind}</span>;
 }

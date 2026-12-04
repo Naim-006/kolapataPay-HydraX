@@ -38,12 +38,46 @@ function resolveTone(status: string): StatusTone {
 
 export function StatusBadge({
   status,
+  variant = "chip",
   className,
 }: {
   status: string;
+  variant?: "chip" | "dot";
   className?: string;
 }) {
   const tone = resolveTone(status);
+
+  if (variant === "dot") {
+    const dotColor: Record<StatusTone, string> = {
+      ok: "bg-[var(--ok)]",
+      warn: "bg-[var(--warn)]",
+      danger: "bg-[var(--danger)]",
+      neutral: "bg-[var(--text-muted)]",
+    };
+    const textColor: Record<StatusTone, string> = {
+      ok: "text-[var(--ok)]",
+      warn: "text-[var(--warn)]",
+      danger: "text-[var(--danger)]",
+      neutral: "text-[var(--text-muted)]",
+    };
+
+    return (
+      <span
+        className={cn(
+          "inline-flex items-center gap-2 font-mono text-[13.5px] font-medium whitespace-nowrap",
+          textColor[tone],
+          className
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className={cn("h-2 w-2 rounded-full shrink-0", dotColor[tone])}
+        />
+        <span>{status}</span>
+      </span>
+    );
+  }
+
   const toneClasses: Record<StatusTone, string> = {
     ok: "ops-chip-ok",
     warn: "ops-chip-warn",
@@ -52,13 +86,7 @@ export function StatusBadge({
   };
 
   return (
-    <span
-      className={cn(
-        "ops-chip font-mono tracking-tight",
-        toneClasses[tone],
-        className
-      )}
-    >
+    <span className={cn("ops-chip font-mono tracking-tight", toneClasses[tone], className)}>
       {status}
     </span>
   );
