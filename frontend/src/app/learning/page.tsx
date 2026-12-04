@@ -1,14 +1,70 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { LEARNING_METRICS_FIXTURE } from "@/lib/mock-data";
 import { useI18n } from "@/i18n";
+import { useOps } from "@/lib/ops-context";
+import { getCalibrationRequest, listCorrectionsRequest } from "@/lib/api-client";
 import { BSTTime } from "@/components/shared/bst-time";
 import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 
 export default function LearningPage() {
+  const { user } = useOps();
+  const [liveCal, setLiveCal] = useState<Record<string, unknown> | null>(null);
+  const [liveCorrections, setLiveCorrections] = useState<typeof LEARNING_METRICS_FIXTURE.corrections | null>(null);
   const m = LEARNING_METRICS_FIXTURE;
   const { t } = useI18n();
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    (async () => {
+      try {
+        const [cal, corr] = await Promise.all([
+          getCalibrationRequest(),
+          listCorrectionsRequest(),
+        ]);
+        if (!active) return;
+        setLiveCal(cal);
+        if (Array.isArray(corr.corrections)) {
+          setLiveCorrections(
+            (corr.corrections as Record<string, unknown>[]).map((c) => ({
+              id: String(c.id).slice(0, 8),
+              incidentId: String(c.incident_id).slice(0, 8),
+              operator: `${String(c.operator_name || "")} (${String(c.operator_role || "")})`,
+              timestamp: String(c.created_at_bst || ""),
+              original: JSON.stringify(c.original_claim || {}),
+              corrected: JSON.stringify(c.corrected_claim || c.reason || {}),
+              reusedIn: `reused ${String(c.reused_count ?? 0)} time(s)`,
+            }))
+          );
+        }
+      } catch {
+        // Fallback to fixture
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const precisionPct =
+    liveCal?.attribution_precision != null
+      ? Number((Number(liveCal.attribution_precision) * 100).toFixed(1))
+      : m.attributionPrecisionPct;
+  const abstentionPct =
+    liveCal?.correct_abstention_rate != null
+      ? Number((Number(liveCal.correct_abstention_rate) * 100).toFixed(1))
+      : m.correctAbstentionRatePct;
+  const evidencePct =
+    liveCal?.evidence_path_validity != null
+      ? Number((Number(liveCal.evidence_path_validity) * 100).toFixed(1))
+      : m.evidencePathValidityPct;
+  const totalEvaluated =
+    liveCal?.total_attributions != null
+      ? Number(liveCal.total_attributions)
+      : m.totalEvaluatedIncidents;
+  const correctionsList = liveCorrections ?? m.corrections;
 
   return (
     <div className="space-y-7">
@@ -16,7 +72,7 @@ export default function LearningPage() {
         <div>
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="page-title">{t("learning.title")}</h1>
-            <ProvenanceBadge kind={m.provenance} />
+            <ProvenanceBadge kind={liveCal ? "measured" : m.provenance} />
           </div>
           <p className="mt-1.5 text-[14px] text-[var(--text-muted)]">
             {t("learning.subtitle")}
@@ -45,10 +101,10 @@ export default function LearningPage() {
                 {t("learning.metric.precision")}
               </td>
               <td className="px-4 text-right font-semibold tabular-nums whitespace-nowrap text-[var(--text)]">
-                {m.attributionPrecisionPct}%
+                {precisionPct}%
               </td>
               <td className="px-4 text-right text-[14px] tabular-nums text-[var(--text-muted)] whitespace-nowrap">
-                {m.totalEvaluatedIncidents} incidents
+                {totalEvaluated} attributions
               </td>
               <td className="px-4 text-[14px] text-[var(--text-muted)]">
                 <span
@@ -64,7 +120,7 @@ export default function LearningPage() {
                 {t("learning.metric.abstention")}
               </td>
               <td className="px-4 text-right font-semibold tabular-nums whitespace-nowrap text-[var(--ok)]">
-                {m.correctAbstentionRatePct}%
+                {abstentionPct}%
               </td>
               <td className="px-4 text-right text-[14px] tabular-nums text-[var(--text-muted)] whitespace-nowrap">
                 blind-spot cases
@@ -83,7 +139,7 @@ export default function LearningPage() {
                 {t("learning.metric.evidence")}
               </td>
               <td className="px-4 text-right font-semibold tabular-nums whitespace-nowrap text-[var(--text)]">
-                {m.evidencePathValidityPct}%
+                {evidencePct}%
               </td>
               <td className="px-4 text-right text-[14px] tabular-nums text-[var(--text-muted)] whitespace-nowrap">
                 cited IDs
@@ -105,7 +161,12 @@ export default function LearningPage() {
       <section className="space-y-3">
         <h2 className="section-title">{t("learning.correctionsTitle")}</h2>
         <div className="space-y-3">
-          {m.corrections.map((c) => (
+          {correctionsList.length === 0 ? (
+            <div className="ops-card text-[14px] text-[var(--text-muted)]">
+              No operator corrections recorded in PostgreSQL yet. Use Correct / Decline on any incident attribution to record one.
+            </div>
+          ) : (
+            correctionsList.map((c) => (
             <div key={c.id} className="ops-card space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -139,7 +200,8 @@ export default function LearningPage() {
                 {t("learning.reusedIn")} {c.reusedIn}
               </div>
             </div>
-          ))}
+          ))
+          )}
         </div>
       </section>
 

@@ -54,6 +54,46 @@ def test_llm_outage_falls_back_to_rules_without_dropping_observations() -> None:
     assert step["tool_name"] == "query_metrics"
 
 
+def test_llm_backup_key_fallback_and_gemini_header() -> None:
+    seen_keys: list[str] = []
+
+    def fallback_handler(request: httpx.Request) -> httpx.Response:
+        key = request.headers.get("X-goog-api-key", "")
+        seen_keys.append(key)
+        if key == "primary-bad":
+            return httpx.Response(503, json={"error": {"code": 503, "message": "busy"}})
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": '{"phase":"OBSERVE","tool_name":"query_metrics","tool_args":{"query":"*","step_seconds":60},"reasoning_summary":"Checking SLI"}'
+                                }
+                            ]
+                        }
+                    }
+                ],
+                "usageMetadata": {"totalTokenCount": 42},
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(fallback_handler))
+    adapter = LLMAdapter(
+        provider="gemini",
+        model="gemini-flash-lite-latest",
+        api_key="primary-bad, secondary-good",
+        client=client,
+    )
+    step = adapter.propose_step({"incident_id": "INC-BACKUP", "service": "payments-api", "called_tools": []})
+    assert seen_keys == ["primary-bad", "secondary-good"]
+    assert step["degraded_mode"] is False
+    assert step["tool_name"] == "query_metrics"
+    assert step["tokens"] == 42
+
+
 def test_bulkhead_and_retry_budget_enforcement() -> None:
     bh = Bulkhead("test-bh", max_concurrent=1, acquire_timeout_seconds=0.01)
     with bh.enter():

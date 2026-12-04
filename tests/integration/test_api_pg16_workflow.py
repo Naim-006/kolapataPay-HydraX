@@ -50,6 +50,36 @@ def test_pg16_auth_login_refresh_rotation_and_rbac(pg_client: TestClient) -> Non
     assert r_reuse.status_code == 401
     assert r_reuse.json()["error"] == "TOKEN_REUSE_DETECTED"
 
+    # Signup creates user, issues cookies, rejects duplicates with 409
+    new_email = f"op-{uuid.uuid4().hex[:8]}@kolapatapay.demo"
+    r_signup = pg_client.post(
+        "/auth/signup",
+        json={
+            "email": new_email,
+            "display_name": "Nadia Test",
+            "password": "StrongPassword!2026",
+            "role": "SRE On-Call",
+        },
+    )
+    assert r_signup.status_code == 201
+    assert r_signup.json()["user"]["email"] == new_email
+    assert r_signup.json()["user"]["role"] == "SRE On-Call"
+
+    r_me = pg_client.get("/auth/me")
+    assert r_me.status_code == 200
+    assert r_me.json()["email"] == new_email
+
+    r_dup = pg_client.post(
+        "/auth/signup",
+        json={
+            "email": new_email,
+            "display_name": "Nadia Dup",
+            "password": "StrongPassword!2026",
+        },
+    )
+    assert r_dup.status_code == 409
+    assert r_dup.json()["error"] == "EMAIL_ALREADY_REGISTERED"
+
 
 def test_pg16_scenario_a_validation_order_idempotency_and_closure(pg_client: TestClient) -> None:
     r_login = pg_client.post("/auth/login", json={"email": "sre@kolapatapay.demo", "password": "ChaBagan!SRE2026"})

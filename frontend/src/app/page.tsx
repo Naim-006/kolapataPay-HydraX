@@ -20,7 +20,7 @@ import {
 } from "@/components/shared/state-views";
 
 export default function OverviewPage() {
-  const { services, incidents, degradedReason, setDegradedReason } = useOps();
+  const { services, incidents, dataMode, degradedReason, setDegradedReason } = useOps();
   const { t } = useI18n();
   const [viewState, setViewState] = useState<ViewMode>("ready");
   const [expandedService, setExpandedService] = useState<string | null>("gateway-edge");
@@ -36,7 +36,12 @@ export default function OverviewPage() {
     degradedReason && viewState === "ready" ? "degraded" : viewState;
 
   const provenanceSet = Array.from(new Set(services.map((s) => s.provenance)));
-  const pageProvenance = provenanceSet.length === 1 ? provenanceSet[0] : "fixture data";
+  const pageProvenance =
+    dataMode === "live"
+      ? "measured"
+      : provenanceSet.length === 1
+      ? provenanceSet[0]
+      : "fixture data";
   const showProvenanceCol = provenanceSet.length > 1;
 
   return (
@@ -172,9 +177,10 @@ export default function OverviewPage() {
                       <td className="px-4 font-mono text-[14.5px] font-medium ops-inc-emphasis whitespace-nowrap">
                         <Link
                           href={`/incidents/${inc.id}`}
+                          title={inc.id}
                           className="text-[var(--text)] hover:underline"
                         >
-                          {inc.id}
+                          {inc.id.length > 14 ? `${inc.scenarioCode} · ${inc.id.slice(0, 6)}` : inc.id}
                         </Link>
                       </td>
                       <td className="px-4 whitespace-nowrap">

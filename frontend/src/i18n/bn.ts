@@ -233,4 +233,29 @@ export const bn: Partial<Record<I18nKey, string>> = {
   "settings.maxToolCalls": "সর্বোচ্চ টুল কল",
   "settings.actionsPerHr": "কাজ / ঘণ্টা",
   "settings.exclusionsLabel": "কনফিগারযোগ্য SLI এক্সক্লুশন নিয়ম",
+  "settings.savePolicy": "পলিসি সংরক্ষণ",
+  "scenarios.openIncident": "ইনসিডেন্ট খুলুন",
+  "inc.runGemini": "Gemini AI চালান",
+  "inc.generatePir": "PIR তৈরি করুন",
+
+  // Auth / Login / Signup
+  "nav.auth": "অপারেটর সাইন ইন",
+  "shell.signedInAs": "লগইন করা",
+  "shell.signOut": "সাইন আউট",
+  "shell.signIn": "সাইন ইন / সাইন আপ",
+  "auth.title": "CHA-BAGAN OPS অপারেটর অ্যাক্সেস",
+  "auth.subtitle":
+    "PostgreSQL সিনারিও চালানো, Gemini AI তদন্ত শুরু এবং অনুমোদনের জন্য Argon2id + HttpOnly JWT দিয়ে লগইন করুন।",
+  "auth.tabSignIn": "সাইন ইন",
+  "auth.tabSignUp": "নতুন অ্যাকাউন্ট",
+  "auth.email": "ইমেইল",
+  "auth.displayName": "পুরো নাম",
+  "auth.password": "পাসওয়ার্ড",
+  "auth.confirmPassword": "পাসওয়ার্ড নিশ্চিত করুন",
+  "auth.role": "অপারেটর রোল",
+  "auth.submitSignIn": "কনসোলে সাইন ইন করুন",
+  "auth.submitSignUp": "অ্যাকাউন্ট তৈরি ও লগইন",
+  "auth.quickDemoTitle": "ডেমো RBAC অ্যাকাউন্ট (১-ক্লিক সাইন ইন)",
+  "auth.quickDemoNote":
+    "ব্যাকএন্ড প্রতিটি রোলের অনুমতি যাচাই করে — Service Owner দিয়ে write করলে HTTP 403 ব্লক দেখতে পাবেন।",
 };

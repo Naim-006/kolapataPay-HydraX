@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 
 from backend.adapters.persistence.database import check_db_connectivity, create_session_factory
 from backend.adapters.persistence.orm import OutboxEventRow
+from backend.auth.seed import seed_rbac_and_users, seed_slo_definitions
 from backend.api.agent_router import router as agent_router
 from backend.api.auth_router import router as auth_router
 from backend.api.incidents_router import router as incidents_router
@@ -27,6 +28,16 @@ from backend.observability import init_platform_observability
 def create_app() -> FastAPI:
     settings = get_settings()
     session_factory = create_session_factory(settings.database_url)
+    db_ready, _ = check_db_connectivity(session_factory)
+    if db_ready:
+        try:
+            slo_cfg = load_yaml_config(settings.slo_config_path)
+            with session_factory() as seed_session:
+                with seed_session.begin():
+                    seed_rbac_and_users(seed_session)
+                    seed_slo_definitions(seed_session, slo_cfg)
+        except Exception:
+            pass
 
     app = FastAPI(
         title="CHA-BAGAN OPS AI",
