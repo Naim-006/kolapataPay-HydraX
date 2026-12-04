@@ -20,6 +20,7 @@ import {
   ApiError,
   approveActionRequest,
   closeIncidentRequest,
+  createPlanRequest,
   decideAttributionRequest,
   executeActionRequest,
   generatePirRequest,
@@ -32,17 +33,13 @@ import {
   verifyRecoveryRequest,
 } from "@/lib/api-client";
 import type { I18nKey } from "@/i18n/en";
-import type { AutonomyLevel, Incident, ViewMode } from "@/lib/schemas";
+import type { AutonomyLevel, Incident } from "@/lib/schemas";
 import { cn } from "@/lib/utils";
 import { BSTTime } from "@/components/shared/bst-time";
 import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 import { StatusBadge } from "@/components/shared/status-badge";
-import {
-  EmptyState,
-  ErrorBanner,
-  LoadingRows,
-  NeedsReviewCallout,
-} from "@/components/shared/state-views";
+import { EmptyState, NeedsReviewCallout } from "@/components/shared/state-views";
+import { IncidentVisuals } from "@/components/incidents/incident-visuals";
 
 type TabId =
   | "evidence"
@@ -67,12 +64,11 @@ export default function IncidentWorkspacePage() {
   const { user, incidents, setIncidents, upsertIncident, role, killSwitchActive, degradedReason } = useOps();
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<TabId>("attribution");
-  const [viewState, setViewState] = useState<ViewMode>("ready");
   const [editingAttr, setEditingAttr] = useState(false);
   const [attrOverrideNote, setAttrOverrideNote] = useState("");
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
-  const [editingActionId, setEditingActionId] = useState<string | null>(null);
-  const [editedActionTitle, setEditedActionTitle] = useState("");
+  const [newPlanActionType, setNewPlanActionType] = useState("roll_back");
+  const [newPlanTarget, setNewPlanTarget] = useState("payments-api");
   const [busyOp, setBusyOp] = useState(false);
 
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
@@ -186,12 +182,33 @@ export default function IncidentWorkspacePage() {
     try {
       const res = await runAgentRequest(incident.id, { reasoning_mode: mode });
       await syncLiveIncident();
-      setActiveTab("trajectory");
+      setActiveTab(incident.plan.length > 0 ? "plan" : "attribution");
       setActionFeedback(
-        `Agent run ${String(res.status || "DONE")} via ${String(res.adapter_name || mode)} (${String(res.total_steps ?? 0)} steps, degraded=${String(res.degraded_mode ?? false)}).`
+        `Gemini AI completed (${String(res.total_steps ?? 0)} steps via ${String(res.adapter_name || mode)}). Next: review root cause below or approve the recovery plan.`
       );
     } catch (err) {
       if (err instanceof ApiError) setActionFeedback(`${err.code}: ${err.message}`);
+    } finally {
+      setBusyOp(false);
+    }
+  };
+
+  const handleCreatePlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !isUuid) return;
+    setBusyOp(true);
+    try {
+      await createPlanRequest(incident.id, {
+        ladder_step: newPlanActionType,
+        action_type: newPlanActionType,
+        target: newPlanTarget.trim() || incident.service,
+        parameters: { source: "operator_console" },
+        idempotency_key: `idem-${incident.id.slice(0, 8)}-${Date.now()}`,
+      });
+      await syncLiveIncident();
+      setActionFeedback("Recovery plan proposed and saved to PostgreSQL. Review & approve below.");
+    } catch (err) {
+      if (err instanceof ApiError) setActionFeedback(`${err.status} ${err.code}: ${err.message}`);
     } finally {
       setBusyOp(false);
     }
@@ -338,25 +355,6 @@ export default function IncidentWorkspacePage() {
       )
     );
     setActionFeedback(`Action ${actionId} rejected and recorded.`);
-  };
-
-  const handleSaveEditAction = (actionId: string) => {
-    if (!editedActionTitle.trim()) return;
-    updateCurrentIncident((inc) =>
-      appendAudit(
-        {
-          ...inc,
-          plan: inc.plan.map((a) =>
-            a.id === actionId ? { ...a, title: editedActionTitle.trim() } : a
-          ),
-        },
-        "plan_edited",
-        `Operator (${role}) edited action ${actionId} title (stored as correction).`,
-        editedActionTitle.trim()
-      )
-    );
-    setEditingActionId(null);
-    setActionFeedback(`Edited ${actionId} and stored correction for Learning.`);
   };
 
   const handleSimulateSymptomRecovered = async () => {
@@ -527,19 +525,6 @@ export default function IncidentWorkspacePage() {
               <FileText className="h-4 w-4" />
               {t("inc.generatePir")}
             </button>
-            <div className="h-10 flex items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] px-3">
-              <span className="micro-label whitespace-nowrap">{t("inc.state")}</span>
-              <select
-                aria-label="Preview incident state"
-                value={viewState}
-                onChange={(e) => setViewState(e.target.value as ViewMode)}
-                className="border-0 bg-transparent min-h-0 h-9 pr-1 font-mono text-[13.5px] text-[var(--text)] focus:outline-none cursor-pointer"
-              >
-                <option value="ready">ready</option>
-                <option value="loading">loading</option>
-                <option value="error">error</option>
-              </select>
-            </div>
             <ProvenanceBadge kind={incident.provenance} />
           </div>
         </div>
@@ -590,17 +575,6 @@ export default function IncidentWorkspacePage() {
         )}
       </div>
 
-      {viewState === "loading" && <LoadingRows rows={6} />}
-      {viewState === "error" && (
-        <ErrorBanner
-          code="INCIDENT_LOAD_FAILED"
-          message={t("inc.errorMsg")}
-          retryLabel={t("state.retry")}
-          onRetry={() => setViewState("ready")}
-        />
-      )}
-
-      {viewState === "ready" && (
         <>
           {/* 5-Step Guided Progress Stepper + Next Recommended Action */}
           {(() => {
@@ -741,6 +715,9 @@ export default function IncidentWorkspacePage() {
               onResolveClick={() => setActiveTab("attribution")}
             />
           )}
+
+          {/* AI Investigation Report & Live Signal/Error Charts */}
+          <IncidentVisuals incident={incident} />
 
           {/* Tab Bar */}
           <div
@@ -1047,11 +1024,53 @@ export default function IncidentWorkspacePage() {
                 </div>
               </div>
 
+              {killSwitchActive && (
+                <div className="ops-card border-[var(--danger-border)] bg-[var(--danger-bg)] p-4 text-[13.5px] text-[var(--danger)]">
+                  <strong>Global Kill Switch Active:</strong> Autonomy is locked to L0 (Observe only). Reset the Kill Switch in the sidebar to approve or execute remediation actions.
+                </div>
+              )}
+
               {incident.plan.length === 0 ? (
-                <EmptyState
-                  title={t("inc.plan.emptyTitle")}
-                  description={t("inc.plan.emptyDesc")}
-                />
+                <div className="ops-card space-y-4">
+                  <div>
+                    <h3 className="card-title">Propose Recovery Plan</h3>
+                    <p className="text-[13.5px] text-[var(--text-muted)] mt-0.5">
+                      No automated plan was generated yet. Propose a remediation action in PostgreSQL to proceed to Human Approval.
+                    </p>
+                  </div>
+                  <form onSubmit={handleCreatePlan} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                    <label className="block space-y-1">
+                      <span className="micro-label">Action Type</span>
+                      <select
+                        value={newPlanActionType}
+                        onChange={(e) => setNewPlanActionType(e.target.value)}
+                        className="w-full h-9 px-3 text-[13.5px]"
+                      >
+                        <option value="roll_back">roll_back (GitOps Revert)</option>
+                        <option value="circuit_break_single_route">circuit_break_single_route</option>
+                        <option value="load_shed">load_shed (Rate Limit)</option>
+                        <option value="refresh">refresh (Config Sync)</option>
+                      </select>
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="micro-label">Target Service / Resource</span>
+                      <input
+                        type="text"
+                        required
+                        value={newPlanTarget}
+                        onChange={(e) => setNewPlanTarget(e.target.value)}
+                        className="w-full h-9 px-3 text-[13.5px] font-mono"
+                      />
+                    </label>
+                    <button
+                      type="submit"
+                      disabled={busyOp}
+                      className="ops-btn ops-btn-primary h-9 justify-center text-[13.5px]"
+                    >
+                      Propose Plan in PostgreSQL
+                    </button>
+                  </form>
+                </div>
               ) : (
                 incident.plan.map((act) => (
                   <div key={act.id} className="ops-card space-y-4">
@@ -1074,26 +1093,7 @@ export default function IncidentWorkspacePage() {
                           <ProvenanceBadge kind={act.provenance} />
                         </div>
 
-                        {editingActionId === act.id ? (
-                          <div className="flex flex-wrap items-center gap-2 pt-1">
-                            <input
-                              type="text"
-                              aria-label="Edit action title"
-                              value={editedActionTitle}
-                              onChange={(e) => setEditedActionTitle(e.target.value)}
-                              className="w-80 max-w-full px-3 py-1.5"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => handleSaveEditAction(act.id)}
-                              className="ops-btn ops-btn-primary"
-                            >
-                              {t("inc.plan.save")}
-                            </button>
-                          </div>
-                        ) : (
-                          <h3 className="card-title">{act.title}</h3>
-                        )}
+                        <h3 className="card-title">{act.title}</h3>
 
                         <div className="font-mono text-[13px] text-[var(--text-muted)] [overflow-wrap:anywhere]">
                           target: {act.target} · key: {act.idempotencyKey} · reversibility:{" "}
@@ -1105,16 +1105,7 @@ export default function IncidentWorkspacePage() {
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
                           type="button"
-                          onClick={() => {
-                            setEditingActionId(act.id);
-                            setEditedActionTitle(act.title);
-                          }}
-                          className="ops-btn"
-                        >
-                          {t("inc.plan.edit")}
-                        </button>
-                        <button
-                          type="button"
+                          disabled={busyOp}
                           onClick={() => handleRejectAction(act.id)}
                           className="ops-btn ops-btn-danger"
                         >
@@ -1227,19 +1218,30 @@ export default function IncidentWorkspacePage() {
                 <button
                   type="button"
                   onClick={handleSimulateSymptomRecovered}
-                  disabled={!incident.verification.causeRemoved || incident.verification.symptomResolved}
+                  disabled={
+                    busyOp ||
+                    incident.verification.symptomResolved ||
+                    (!incident.verification.causeRemoved && incident.status !== "VERIFYING")
+                  }
                   className="ops-btn"
                 >
-                  {t("inc.verif.simRecovery")}
+                  {incident.verification.symptomResolved
+                    ? "Recovery Verified"
+                    : "Verify Recovery (PostgreSQL)"}
                 </button>
 
                 <button
                   type="button"
                   onClick={handleCloseIncident}
+                  disabled={
+                    busyOp ||
+                    incident.status === "RESOLVED" ||
+                    !incident.verification.symptomResolved
+                  }
                   className="ops-btn ops-btn-primary"
                 >
                   <Lock className="h-4 w-4" />
-                  {t("inc.verif.closeGate")}
+                  {incident.status === "RESOLVED" ? "Incident Closed" : t("inc.verif.closeGate")}
                 </button>
               </div>
             </div>
@@ -1340,7 +1342,6 @@ export default function IncidentWorkspacePage() {
             </div>
           )}
         </>
-      )}
     </div>
   );
 }

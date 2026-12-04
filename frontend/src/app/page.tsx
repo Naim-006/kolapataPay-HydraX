@@ -6,33 +6,20 @@ import {
   Activity,
   ArrowRight,
   ArrowUpRight,
-  Bot,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Database,
   FlaskConical,
-  GitBranch,
-  Lock,
-  LogIn,
-  ShieldCheck,
-  Users,
+  RefreshCw,
 } from "lucide-react";
 import { useOps } from "@/lib/ops-context";
 import { useI18n } from "@/i18n";
-import type { ViewMode } from "@/lib/schemas";
 import { cn } from "@/lib/utils";
 import { BSTTime } from "@/components/shared/bst-time";
 import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { TinyTeaSprig } from "@/components/shell/tea-backdrop";
 import { IntroPage } from "@/components/landing/intro-page";
-import {
-  EmptyState,
-  ErrorBanner,
-  LoadingRows,
-  NeedsReviewCallout,
-} from "@/components/shared/state-views";
+import { EmptyState } from "@/components/shared/state-views";
 
 export default function OverviewPage() {
   const {
@@ -40,12 +27,13 @@ export default function OverviewPage() {
     services,
     burnTiers,
     incidents,
-    dataMode,
-    degradedReason,
-    setDegradedReason,
+    policy,
+    killSwitchActive,
+    lastSyncedAt,
+    refreshLiveIncidents,
   } = useOps();
   const { t } = useI18n();
-  const [viewState, setViewState] = useState<ViewMode>("ready");
+  const [refreshing, setRefreshing] = useState(false);
   const [expandedService, setExpandedService] = useState<string | null>("gateway-edge");
   const [pathFilter, setPathFilter] = useState<"all" | "edge" | "off_edge">("all");
   const [showDeepSre, setShowDeepSre] = useState(false);
@@ -60,17 +48,12 @@ export default function OverviewPage() {
     return true;
   });
 
-  const effectiveState: ViewMode =
-    degradedReason && viewState === "ready" ? "degraded" : viewState;
-
   const provenanceSet = Array.from(new Set(services.map((s) => s.provenance)));
-  const pageProvenance =
-    dataMode === "live"
-      ? "measured"
-      : provenanceSet.length === 1
-      ? provenanceSet[0]
-      : "fixture data";
+  const pageProvenance = provenanceSet.length === 1 ? provenanceSet[0] : "measured";
   const showProvenanceCol = provenanceSet.length > 1;
+  const openCount = incidents.filter((i) => i.status !== "RESOLVED").length;
+  const edgeServices = services.filter((s) => s.onEdgePath);
+  const healthyEdgeCount = edgeServices.filter((s) => !s.firingTier && (s.sli ?? 1) >= s.objective).length;
 
   return (
     <div className="space-y-7">
@@ -79,185 +62,94 @@ export default function OverviewPage() {
         <div>
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="page-title">{t("overview.title")}</h1>
-            <ProvenanceBadge kind={pageProvenance} />
+            <ProvenanceBadge kind="measured" />
+            <span className="ops-chip ops-chip-ok text-[11.5px] font-mono">
+              Live Sync (5s)
+            </span>
           </div>
           <p className="mt-1.5 text-[14px] text-[var(--text-muted)]">
             {t("overview.subtitle")}
           </p>
         </div>
 
-        {/* View State Inspector */}
-        <div className="ops-viewstate-control h-10 flex items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] px-3 shrink-0">
-          <span className="micro-label whitespace-nowrap">{t("overview.viewState")}</span>
-          <select
-            aria-label="Preview view state"
-            value={viewState}
-            onChange={(e) => {
-              const next = e.target.value as ViewMode;
-              setViewState(next);
-              if (next === "degraded" && !degradedReason) {
-                setDegradedReason("Prometheus Mimir timeout (> 3s); showing cached snapshot");
-              } else if (next !== "degraded" && degradedReason) {
-                setDegradedReason(null);
-              }
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {lastSyncedAt && (
+            <span className="text-[12px] font-mono text-[var(--text-muted)]">
+              Synced <BSTTime iso={lastSyncedAt} />
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={async () => {
+              setRefreshing(true);
+              await refreshLiveIncidents();
+              setRefreshing(false);
             }}
-            className="border-0 bg-transparent min-h-0 h-9 pr-1 font-mono text-[13.5px] text-[var(--text)] focus:outline-none cursor-pointer"
+            className="ops-btn h-9 px-3.5 text-[13px]"
           >
-            <option value="ready">ready</option>
-            <option value="loading">loading</option>
-            <option value="empty">empty</option>
-            <option value="error">error</option>
-            <option value="degraded">degraded</option>
-            <option value="needs_review">needs_review</option>
-          </select>
+            <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
+            Refresh
+          </button>
+          <Link href="/scenarios" className="ops-btn ops-btn-primary h-9 px-4 text-[13px]">
+            <FlaskConical className="h-3.5 w-3.5" />
+            Run Scenario
+          </Link>
         </div>
       </div>
 
-      {/* State Handlers */}
-      {effectiveState === "loading" && <LoadingRows rows={6} />}
+      {/* Live Operations KPI Bar */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="ops-card p-4 space-y-1">
+          <div className="micro-label">Open Incidents</div>
+          <div className="text-[24px] font-bold font-mono text-[var(--text)] tabular-nums">
+            {openCount}
+          </div>
+          <div className="text-[12.5px] text-[var(--text-muted)]">
+            {incidents.length} total tracked in PostgreSQL
+          </div>
+        </div>
 
-      {effectiveState === "error" && (
-        <ErrorBanner
-          code="PROMETHEUS_QUERY_FAILED"
-          message={t("overview.errorMsg")}
-          detail={t("overview.errorDetail")}
-          retryLabel={t("state.retry")}
-          onRetry={() => setViewState("ready")}
-        />
-      )}
+        <div className="ops-card p-4 space-y-1">
+          <div className="micro-label">Edge Mesh Health</div>
+          <div className="text-[24px] font-bold font-mono text-[var(--accent)] tabular-nums">
+            {healthyEdgeCount}/{edgeServices.length}
+          </div>
+          <div className="text-[12.5px] text-[var(--text-muted)]">
+            Edge services meeting 99.9% SLO
+          </div>
+        </div>
 
-      {effectiveState === "empty" && (
-        <EmptyState
-          title={t("overview.emptyTitle")}
-          description={t("overview.emptyDesc")}
-          actionLabel={t("overview.emptyAction")}
-          onAction={() => setViewState("ready")}
-        />
-      )}
+        <div className="ops-card p-4 space-y-1">
+          <div className="micro-label">Effective Autonomy</div>
+          <div className="text-[24px] font-bold font-mono text-[var(--text)]">
+            {killSwitchActive ? "L0" : policy.defaultAutonomy}
+          </div>
+          <div className="text-[12.5px] text-[var(--text-muted)]">
+            {killSwitchActive ? "Global Kill Switch active" : "Enforced by 8-guard safety chain"}
+          </div>
+        </div>
 
-      {(effectiveState === "ready" ||
-        effectiveState === "degraded" ||
-        effectiveState === "needs_review") && (
-        <>
-          {effectiveState === "needs_review" && (
-            <NeedsReviewCallout
-              heading={t("state.needsReviewHeading")}
-              resolveLabel={t("state.supplyOperatorInput")}
-              reason="INC-006 (kyc-service) has a 90s scrape gap and sampled-out traces; attribution declined."
-              missingItems={[
-                "TraceQL spans for 18:08-18:10 BST",
-                "Prometheus counter samples during scrape gap",
-              ]}
-            />
+        <div className="ops-card p-4 flex flex-col justify-between gap-2">
+          <div>
+            <div className="micro-label">Active Operator</div>
+            <div className="text-[15px] font-semibold text-[var(--text)] truncate mt-1">
+              {user.display_name}
+            </div>
+            <div className="text-[12px] font-mono text-[var(--accent)] truncate">
+              {user.uiRole}
+            </div>
+          </div>
+          {incidents[0] && (
+            <Link
+              href={`/incidents/${incidents[0].id}`}
+              className="text-[12.5px] font-medium text-[var(--accent)] hover:underline inline-flex items-center gap-1"
+            >
+              Open latest incident <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
           )}
-
-          {/* Target-Based 4-Step Guided Command Center */}
-          <section className="ops-card space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="card-title">How CHA-BAGAN OPS AI Works</h2>
-                <p className="text-[13.5px] text-[var(--text-muted)] mt-0.5">
-                  Follow these 4 steps to detect, investigate with Gemini AI, approve safely, and resolve an outage.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {!user ? (
-                  <Link href="/login" className="ops-btn ops-btn-primary">
-                    <LogIn className="h-4 w-4" />
-                    Step 1: Sign In
-                  </Link>
-                ) : (
-                  <Link href="/scenarios" className="ops-btn ops-btn-primary">
-                    <FlaskConical className="h-4 w-4" />
-                    Simulate Incident
-                  </Link>
-                )}
-                {incidents[0] && (
-                  <Link href={`/incidents/${incidents[0].id}`} className="ops-btn">
-                    Inspect Latest
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
-                )}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <Link
-                href="/login"
-                className={cn(
-                  "rounded-[12px] border p-3.5 transition-colors hover:bg-[var(--glass-strong)]",
-                  user
-                    ? "border-[var(--ok-border)] bg-[var(--ok-bg)]"
-                    : "border-[var(--border)] bg-[var(--glass-strong)]"
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="micro-label">Step 1</span>
-                  {user ? (
-                    <CheckCircle2 className="h-4 w-4 text-[var(--ok)]" />
-                  ) : (
-                    <LogIn className="h-4 w-4 text-[var(--accent)]" />
-                  )}
-                </div>
-                <div className="mt-1.5 text-[14.5px] font-semibold text-[var(--text)]">
-                  {user ? `Signed in (${user.uiRole})` : "Sign In / Sign Up"}
-                </div>
-                <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
-                  {user
-                    ? "Connected to live PostgreSQL & RBAC."
-                    : "Authenticate with a demo SRE or Platform role."}
-                </p>
-              </Link>
-
-              <Link
-                href="/scenarios"
-                className="rounded-[12px] border border-[var(--border)] bg-[var(--glass-strong)] p-3.5 transition-colors hover:border-[var(--accent-border)]"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="micro-label">Step 2</span>
-                  <FlaskConical className="h-4 w-4 text-[var(--accent)]" />
-                </div>
-                <div className="mt-1.5 text-[14.5px] font-semibold text-[var(--text)]">
-                  Trigger Test Outage
-                </div>
-                <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
-                  Run Scenario A–R to ingest mesh metrics, logs &amp; Git diffs.
-                </p>
-              </Link>
-
-              <Link
-                href={incidents[0] ? `/incidents/${incidents[0].id}` : "/scenarios"}
-                className="rounded-[12px] border border-[var(--border)] bg-[var(--glass-strong)] p-3.5 transition-colors hover:border-[var(--accent-border)]"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="micro-label">Step 3</span>
-                  <Bot className="h-4 w-4 text-[var(--accent)]" />
-                </div>
-                <div className="mt-1.5 text-[14.5px] font-semibold text-[var(--text)]">
-                  Gemini AI Diagnosis
-                </div>
-                <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
-                  Bounded agent inspects signals &amp; cites verified evidence IDs.
-                </p>
-              </Link>
-
-              <Link
-                href={incidents[0] ? `/incidents/${incidents[0].id}` : "/scenarios"}
-                className="rounded-[12px] border border-[var(--border)] bg-[var(--glass-strong)] p-3.5 transition-colors hover:border-[var(--accent-border)]"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="micro-label">Step 4</span>
-                  <ShieldCheck className="h-4 w-4 text-[var(--ok)]" />
-                </div>
-                <div className="mt-1.5 text-[14.5px] font-semibold text-[var(--text)]">
-                  Approve, Verify &amp; Close
-                </div>
-                <p className="mt-1 text-[12.5px] text-[var(--text-muted)]">
-                  Review 8 safety guards, execute safely, verify recovery &amp; PIR.
-                </p>
-              </Link>
-            </div>
-          </section>
+        </div>
+      </section>
 
           {/* Section 1: Active Alerts & Incidents */}
           <section className="space-y-3">
@@ -820,8 +712,6 @@ export default function OverviewPage() {
           </section>
           </>
           )}
-        </>
-      )}
     </div>
   );
 }
