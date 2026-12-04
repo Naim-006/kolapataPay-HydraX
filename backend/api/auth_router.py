@@ -1,12 +1,17 @@
 """Custom FastAPI Authentication router (Argon2id, short-lived JWT, HttpOnly cookies, refresh rotation)."""
 from __future__ import annotations
 
+import hashlib
+import hmac
+import secrets
 import uuid
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse
+import httpx
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -423,3 +428,161 @@ def me(user: AuthenticatedUser = Depends(get_current_user)) -> dict[str, Any]:
         "role": user.role.value,
         "permissions": sorted(user.permissions),
     }
+
+
+def _sign_oauth_state(role_name: str, secret: str) -> str:
+    nonce = secrets.token_urlsafe(12)
+    payload = f"{role_name}|{nonce}"
+    sig = hmac.new(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+    return f"{payload}|{sig}"
+
+
+def _verify_oauth_state(state: str, secret: str) -> str | None:
+    parts = state.split("|")
+    if len(parts) != 3:
+        return None
+    role_name, nonce, sig = parts
+    payload = f"{role_name}|{nonce}"
+    expected = hmac.new(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+    if not hmac.compare_digest(sig, expected):
+        return None
+    return role_name
+
+
+@router.get("/google/status")
+def google_oauth_status(request: Request) -> dict[str, Any]:
+    settings = request.app.state.settings
+    configured = bool(settings.google_client_id.strip() and settings.google_client_secret.strip())
+    return {
+        "configured": configured,
+        "redirect_uri": settings.google_redirect_uri,
+    }
+
+
+@router.get("/google/login")
+def google_oauth_login(
+    request: Request,
+    role: str | None = Query(default=None),
+) -> Any:
+    settings = request.app.state.settings
+    if not settings.google_client_id.strip() or not settings.google_client_secret.strip():
+        return error_response(
+            503,
+            "GOOGLE_OAUTH_NOT_CONFIGURED",
+            "Google Sign-In is not configured yet.",
+            "Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to .env and restart FastAPI.",
+        )
+
+    try:
+        role_enum = normalize_role(role) if role else Role.SERVICE_OWNER
+    except ValueError as exc:
+        return error_response(422, "INVALID_ROLE", str(exc))
+
+    state = _sign_oauth_state(role_enum.value, settings.jwt_secret_key)
+    params = urlencode(
+        {
+            "client_id": settings.google_client_id.strip(),
+            "redirect_uri": settings.google_redirect_uri,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "access_type": "offline",
+            "prompt": "select_account",
+            "state": state,
+        }
+    )
+    return RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{params}", status_code=302)
+
+
+@router.get("/google/callback")
+def google_oauth_callback(
+    request: Request,
+    code: str | None = Query(default=None),
+    state: str | None = Query(default=None),
+    error: str | None = Query(default=None),
+    session: Session = Depends(get_db),
+) -> Any:
+    settings = request.app.state.settings
+    frontend_login = f"{settings.frontend_url.rstrip('/')}/login"
+
+    if error or not code or not state:
+        return RedirectResponse(url=f"{frontend_login}?oauth_error={error or 'missing_code'}", status_code=302)
+
+    role_name = _verify_oauth_state(state, settings.jwt_secret_key)
+    if role_name is None:
+        return RedirectResponse(url=f"{frontend_login}?oauth_error=invalid_state", status_code=302)
+
+    if not settings.google_client_id.strip() or not settings.google_client_secret.strip():
+        return RedirectResponse(url=f"{frontend_login}?oauth_error=not_configured", status_code=302)
+
+    try:
+        token_resp = httpx.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "code": code,
+                "client_id": settings.google_client_id.strip(),
+                "client_secret": settings.google_client_secret.strip(),
+                "redirect_uri": settings.google_redirect_uri,
+                "grant_type": "authorization_code",
+            },
+            timeout=15,
+        )
+        token_resp.raise_for_status()
+        access_tok = token_resp.json().get("access_token")
+        if not access_tok:
+            return RedirectResponse(url=f"{frontend_login}?oauth_error=token_exchange_failed", status_code=302)
+
+        info_resp = httpx.get(
+            "https://openidconnect.googleapis.com/v1/userinfo",
+            headers={"Authorization": f"Bearer {access_tok}"},
+            timeout=15,
+        )
+        info_resp.raise_for_status()
+        profile = info_resp.json()
+    except Exception:
+        return RedirectResponse(url=f"{frontend_login}?oauth_error=google_api_error", status_code=302)
+
+    email = str(profile.get("email") or "").strip().lower()
+    if not email or not profile.get("email_verified", False):
+        return RedirectResponse(url=f"{frontend_login}?oauth_error=email_unverified", status_code=302)
+
+    display_name = str(profile.get("name") or email.split("@")[0]).strip()[:128]
+    now = datetime.now(timezone.utc)
+    ip, ua = _client_meta(request)
+
+    user = session.scalar(select(UserRow).where(UserRow.email == email))
+    if user is None:
+        role_enum = normalize_role(role_name)
+        role_row = session.scalar(select(RoleRow).where(RoleRow.name == role_enum.value))
+        if role_row is None:
+            return RedirectResponse(url=f"{frontend_login}?oauth_error=roles_not_seeded", status_code=302)
+        user = UserRow(
+            email=email,
+            display_name=display_name,
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+            role_id=role_row.id,
+            is_active=True,
+            created_at=now,
+            updated_at=now,
+        )
+        session.add(user)
+        session.flush()
+    else:
+        role_row = session.get(RoleRow, user.role_id)
+        role_enum = normalize_role(role_row.name) if role_row else Role.SERVICE_OWNER
+
+    resp = RedirectResponse(url=f"{frontend_login}?oauth=success", status_code=302)
+    session_resp = _issue_session_response(
+        session=session,
+        user=user,
+        role_enum=role_enum,
+        settings=settings,
+        now=now,
+        ip=ip,
+        ua=ua,
+        audit_event_type="google_oauth_success",
+        audit_detail=f"Signed in via Google OAuth as {role_enum.value}",
+        status_code=302,
+    )
+    for cookie_header in session_resp.headers.getlist("set-cookie"):
+        resp.headers.append("set-cookie", cookie_header)
+    return resp

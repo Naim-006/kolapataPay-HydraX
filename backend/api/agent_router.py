@@ -16,6 +16,7 @@ from backend.adapters.changes import create_change_event_adapter
 from backend.adapters.persistence.orm import (
     AgentRunRow,
     AgentTrajectoryStepRow,
+    DomainEventRow,
     IncidentRow,
 )
 from backend.adapters.persistence.store import PostgresAuditStore
@@ -40,6 +41,72 @@ class _AgentRuntimePolicyState:
         self.default_autonomy: str = "L1"
         self.budgets: AgentBudgetConfig = AgentBudgetConfig()
         self.trajectories: dict[str, list[dict[str, Any]]] = {}
+
+
+_POLICY_STREAM_ID = UUID("00000000-0000-0000-0000-000000000001")
+
+
+def _hydrate_policy_from_db(session: Session, policy: _AgentRuntimePolicyState) -> None:
+    """Replay persisted platform_policy events from PostgreSQL so policy survives restarts."""
+    try:
+        rows = session.scalars(
+            select(DomainEventRow)
+            .where(
+                DomainEventRow.stream_type == "platform_policy",
+                DomainEventRow.stream_id == _POLICY_STREAM_ID,
+            )
+            .order_by(DomainEventRow.sequence_no.asc())
+        ).all()
+        for row in rows:
+            p = row.payload or {}
+            if row.event_type == "kill_switch_updated":
+                policy.kill_switch_active = bool(p.get("active", False))
+            elif row.event_type == "default_autonomy_updated" and p.get("autonomy_level"):
+                policy.default_autonomy = str(p["autonomy_level"])
+            elif row.event_type == "budgets_updated":
+                policy.budgets = AgentBudgetConfig(
+                    max_agent_steps=int(p.get("max_agent_steps", policy.budgets.max_agent_steps)),
+                    max_tool_calls=int(p.get("max_tool_calls", policy.budgets.max_tool_calls)),
+                    max_tokens=int(p.get("max_tokens", policy.budgets.max_tokens)),
+                    max_wall_clock_seconds=int(
+                        p.get("max_wall_clock_seconds", policy.budgets.max_wall_clock_seconds)
+                    ),
+                    max_identical_plans=int(
+                        p.get("max_identical_plans", policy.budgets.max_identical_plans)
+                    ),
+                    max_actions_per_hour=int(
+                        p.get("max_actions_per_hour", policy.budgets.max_actions_per_hour)
+                    ),
+                )
+    except SQLAlchemyError:
+        session.rollback()
+
+
+def _persist_policy_event(
+    request: Request,
+    session: Session,
+    event_type: str,
+    user: AuthenticatedUser,
+    payload: dict[str, Any],
+) -> None:
+    try:
+        store = PostgresAuditStore(request.app.state.session_factory)
+        store.append_event_in_session(
+            session,
+            DomainEvent(
+                stream_type="platform_policy",
+                stream_id=_POLICY_STREAM_ID,
+                event_type=event_type,
+                actor=user.email,
+                actor_role=user.role.value,
+                payload=payload,
+                occurred_at=datetime.now(timezone.utc),
+            ),
+            emit_outbox=False,
+        )
+        session.commit()
+    except SQLAlchemyError:
+        session.rollback()
 
 
 def _get_policy_state(request: Request) -> _AgentRuntimePolicyState:
@@ -99,6 +166,7 @@ def run_agent_for_incident(
 
     settings = getattr(request.app.state, "settings", None) or get_settings()
     policy = _get_policy_state(request)
+    _hydrate_policy_from_db(session, policy)
 
     db_incident: IncidentRow | None = None
     try:
@@ -281,6 +349,30 @@ def get_incident_trajectory(
     }
 
 
+@router.get("/agent/policy")
+def get_agent_policy(
+    request: Request,
+    _user: AuthenticatedUser = Depends(require_perm("incidents:read")),
+    session: Session = Depends(get_db),
+) -> dict[str, Any]:
+    policy = _get_policy_state(request)
+    _hydrate_policy_from_db(session, policy)
+    return {
+        "kill_switch_active": policy.kill_switch_active,
+        "default_autonomy": policy.default_autonomy,
+        "effective_autonomy": "L0" if policy.kill_switch_active else policy.default_autonomy,
+        "budgets": {
+            "max_agent_steps": policy.budgets.max_agent_steps,
+            "max_tool_calls": policy.budgets.max_tool_calls,
+            "max_tokens": policy.budgets.max_tokens,
+            "max_wall_clock_seconds": policy.budgets.max_wall_clock_seconds,
+            "max_identical_plans": policy.budgets.max_identical_plans,
+            "max_actions_per_hour": policy.budgets.max_actions_per_hour,
+        },
+        "checked_at_bst": format_bst(datetime.now(timezone.utc)),
+    }
+
+
 @router.post("/agent/kill-switch")
 def toggle_kill_switch(
     body: KillSwitchBody,
@@ -289,6 +381,7 @@ def toggle_kill_switch(
     session: Session = Depends(get_db),
 ) -> dict[str, Any]:
     policy = _get_policy_state(request)
+    _hydrate_policy_from_db(session, policy)
     policy.kill_switch_active = body.active
     if body.active:
         for inc_id in list(policy.autonomy_by_incident.keys()):
@@ -302,6 +395,13 @@ def toggle_kill_switch(
             session.commit()
         except SQLAlchemyError:
             session.rollback()
+    _persist_policy_event(
+        request,
+        session,
+        "kill_switch_updated",
+        user,
+        {"active": body.active, "reason": body.reason},
+    )
 
     return {
         "kill_switch_active": policy.kill_switch_active,
@@ -316,10 +416,11 @@ def toggle_kill_switch(
 def update_autonomy(
     body: AutonomyUpdateBody,
     request: Request,
-    _user: AuthenticatedUser = Depends(require_perm("agent:autonomy_manage")),
+    user: AuthenticatedUser = Depends(require_perm("agent:autonomy_manage")),
     session: Session = Depends(get_db),
 ) -> dict[str, Any]:
     policy = _get_policy_state(request)
+    _hydrate_policy_from_db(session, policy)
     if body.incident_id:
         policy.autonomy_by_incident[body.incident_id] = body.autonomy_level
         try:
@@ -332,6 +433,13 @@ def update_autonomy(
             session.rollback()
     else:
         policy.default_autonomy = body.autonomy_level
+        _persist_policy_event(
+            request,
+            session,
+            "default_autonomy_updated",
+            user,
+            {"autonomy_level": body.autonomy_level},
+        )
     return {
         "incident_id": body.incident_id,
         "autonomy_level": body.autonomy_level,
@@ -344,9 +452,11 @@ def update_autonomy(
 def update_budgets(
     body: BudgetsUpdateBody,
     request: Request,
-    _user: AuthenticatedUser = Depends(require_perm("agent:autonomy_manage")),
+    user: AuthenticatedUser = Depends(require_perm("agent:autonomy_manage")),
+    session: Session = Depends(get_db),
 ) -> dict[str, Any]:
     policy = _get_policy_state(request)
+    _hydrate_policy_from_db(session, policy)
     policy.budgets = AgentBudgetConfig(
         max_agent_steps=body.max_agent_steps,
         max_tool_calls=body.max_tool_calls,
@@ -354,6 +464,20 @@ def update_budgets(
         max_wall_clock_seconds=body.max_wall_clock_seconds,
         max_identical_plans=body.max_identical_plans,
         max_actions_per_hour=body.max_actions_per_hour,
+    )
+    _persist_policy_event(
+        request,
+        session,
+        "budgets_updated",
+        user,
+        {
+            "max_agent_steps": policy.budgets.max_agent_steps,
+            "max_tool_calls": policy.budgets.max_tool_calls,
+            "max_tokens": policy.budgets.max_tokens,
+            "max_wall_clock_seconds": policy.budgets.max_wall_clock_seconds,
+            "max_identical_plans": policy.budgets.max_identical_plans,
+            "max_actions_per_hour": policy.budgets.max_actions_per_hour,
+        },
     )
     return {
         "budgets": {

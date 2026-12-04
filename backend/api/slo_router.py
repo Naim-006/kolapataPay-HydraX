@@ -10,7 +10,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.adapters.persistence.orm import ChangeEventRow, EvidenceItemRow, SloDefinitionRow
+from backend.adapters.persistence.orm import (
+    ChangeEventRow,
+    EvidenceItemRow,
+    IncidentRow,
+    SloDefinitionRow,
+    SloEvaluationRow,
+)
 from backend.api.deps import get_incident_service
 from backend.application.fixture_loader import load_fixture_bundle
 from backend.application.service import IncidentCommandService
@@ -224,4 +230,74 @@ def list_revisions(
             }
             for r in rows
         ],
+    }
+
+
+_EDGE_PATH_SERVICES = {
+    "gateway-edge",
+    "payments-api",
+    "ledger-service",
+    "kyc-service",
+    "fx-rates-service",
+}
+
+
+@router.get("/slo/services")
+def list_slo_services(
+    session: Session = Depends(get_db),
+    _user: AuthenticatedUser = Depends(require_perm("incidents:read")),
+) -> dict[str, Any]:
+    """Return live PostgreSQL-backed SLO definitions, latest evaluations & open incident counts."""
+    defs = session.scalars(select(SloDefinitionRow).order_by(SloDefinitionRow.service.asc())).all()
+    open_incidents = session.scalars(
+        select(IncidentRow).where(IncidentRow.status != "RESOLVED")
+    ).all()
+    eval_rows = session.scalars(
+        select(SloEvaluationRow).order_by(SloEvaluationRow.evaluated_at.desc())
+    ).all()
+
+    latest_eval_by_def: dict[uuid.UUID, SloEvaluationRow] = {}
+    for ev in eval_rows:
+        if ev.slo_definition_id and ev.slo_definition_id not in latest_eval_by_def:
+            latest_eval_by_def[ev.slo_definition_id] = ev
+
+    open_by_service: dict[str, int] = {}
+    for inc in open_incidents:
+        open_by_service[inc.service] = open_by_service.get(inc.service, 0) + 1
+
+    services_out: list[dict[str, Any]] = []
+    default_burn_tiers: list[dict[str, Any]] = []
+    for d in defs:
+        if not default_burn_tiers and d.burn_tiers:
+            default_burn_tiers = list(d.burn_tiers)
+        ev = latest_eval_by_def.get(d.id)
+        open_cnt = open_by_service.get(d.service, 0)
+        burn_rates = ev.burn_rates_by_tier if ev else {}
+        sli_val = float(ev.user_visible_sli) if ev else 1.0
+        budget_rem = float(ev.budget_remaining_pct) if ev else 100.0
+        burn_5m = float(burn_rates.get("5m", 0.0)) if isinstance(burn_rates, dict) else 0.0
+        burn_1h = float(burn_rates.get("1h", 0.0)) if isinstance(burn_rates, dict) else 0.0
+        services_out.append(
+            {
+                "service": d.service,
+                "measured_at": d.measured_at,
+                "on_edge_path": d.service in _EDGE_PATH_SERVICES,
+                "objective": d.objective,
+                "window_days": d.window_days,
+                "budgeting_method": d.budgeting_method,
+                "exclusions_config": d.exclusions_config,
+                "burn_tiers": d.burn_tiers,
+                "open_incidents": open_cnt,
+                "sli": sli_val,
+                "budget_remaining_pct": budget_rem,
+                "burn_rate_5m": burn_5m,
+                "burn_rate_1h": burn_1h,
+                "evaluated_at_bst": format_bst(ev.evaluated_at) if ev else format_bst(d.updated_at),
+            }
+        )
+
+    return {
+        "services": services_out,
+        "burn_tiers": default_burn_tiers,
+        "count": len(services_out),
     }

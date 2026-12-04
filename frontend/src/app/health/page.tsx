@@ -24,7 +24,7 @@ export default function PlatformHealthPage() {
 
   useEffect(() => {
     let active = true;
-    (async () => {
+    const syncHealth = async () => {
       try {
         const [ph, rz] = await Promise.all([
           getPlatformHealthRequest(),
@@ -33,6 +33,15 @@ export default function PlatformHealthPage() {
         if (!active) return;
         setLiveHealth(ph);
         if (rz) setLiveReady(rz);
+        const pgOk = Boolean((ph.postgresql as Record<string, unknown> | undefined)?.ok);
+        const activeId = String(ph.instance_id || "api-1");
+        setInstances((prev) =>
+          prev.map((inst) =>
+            inst.id === activeId || prev.length === 1
+              ? { ...inst, status: pgOk ? "healthy" : "degraded" }
+              : inst
+          )
+        );
         if (user) {
           const al = await getPlatformAlertsRequest().catch(() => null);
           if (active && al && Array.isArray(al.alerts)) {
@@ -47,11 +56,18 @@ export default function PlatformHealthPage() {
           }
         }
       } catch {
-        // Keep fixture fallback if backend unreachable
+        // Keep last known state if backend temporarily unreachable
       }
-    })();
+    };
+    void syncHealth();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void syncHealth();
+      }
+    }, 5000);
     return () => {
       active = false;
+      window.clearInterval(timer);
     };
   }, [user]);
 

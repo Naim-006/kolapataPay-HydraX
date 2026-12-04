@@ -3,25 +3,30 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import {
+  Activity,
   ArrowRight,
   ArrowUpRight,
   Bot,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Database,
   FlaskConical,
+  GitBranch,
+  Lock,
   LogIn,
   ShieldCheck,
+  Users,
 } from "lucide-react";
 import { useOps } from "@/lib/ops-context";
 import { useI18n } from "@/i18n";
-import { BURN_TIERS_FIXTURE } from "@/lib/mock-data";
 import type { ViewMode } from "@/lib/schemas";
 import { cn } from "@/lib/utils";
 import { BSTTime } from "@/components/shared/bst-time";
 import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { TinyTeaSprig } from "@/components/shell/tea-backdrop";
+import { IntroPage } from "@/components/landing/intro-page";
 import {
   EmptyState,
   ErrorBanner,
@@ -30,12 +35,24 @@ import {
 } from "@/components/shared/state-views";
 
 export default function OverviewPage() {
-  const { user, services, incidents, dataMode, degradedReason, setDegradedReason } = useOps();
+  const {
+    user,
+    services,
+    burnTiers,
+    incidents,
+    dataMode,
+    degradedReason,
+    setDegradedReason,
+  } = useOps();
   const { t } = useI18n();
   const [viewState, setViewState] = useState<ViewMode>("ready");
   const [expandedService, setExpandedService] = useState<string | null>("gateway-edge");
   const [pathFilter, setPathFilter] = useState<"all" | "edge" | "off_edge">("all");
   const [showDeepSre, setShowDeepSre] = useState(false);
+
+  if (!user) {
+    return <IntroPage />;
+  }
 
   const filteredServices = services.filter((s) => {
     if (pathFilter === "edge") return s.onEdgePath;
@@ -775,7 +792,7 @@ export default function OverviewPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {BURN_TIERS_FIXTURE.map((tRow) => (
+                  {burnTiers.map((tRow) => (
                     <tr key={tRow.tier}>
                       <td className="px-4 font-medium text-[var(--text)] whitespace-nowrap">
                         {tRow.label}

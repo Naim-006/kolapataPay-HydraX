@@ -1,12 +1,14 @@
 import type {
   AuditEvent,
   AutonomyLevel,
+  BurnTier,
   EvidenceItem,
   Incident,
   IncidentStatus,
   RecoveryAction,
   Role,
   SafetyGuardVerdict,
+  ServiceSLOStatus,
   Severity,
   TrajectoryStep,
 } from "./schemas";
@@ -187,6 +189,18 @@ export async function logoutRequest(): Promise<void> {
 export async function getMeRequest(): Promise<AuthUser> {
   const data = await apiFetch<Omit<AuthUser, "uiRole">>("/auth/me");
   return { ...data, uiRole: normalizeRoleForUi(data.role) };
+}
+
+export async function getGoogleOAuthStatusRequest(): Promise<{
+  configured: boolean;
+  redirect_uri: string;
+}> {
+  return apiFetch("/auth/google/status");
+}
+
+export function getGoogleOAuthLoginUrl(role: string): string {
+  const base = getApiBaseUrl();
+  return `${base}/auth/google/login?role=${encodeURIComponent(role)}`;
 }
 
 export async function listIncidentsRequest(): Promise<{
@@ -376,6 +390,84 @@ export async function getReadyzRequest(): Promise<Record<string, unknown>> {
 
 export async function getPlatformAlertsRequest(): Promise<Record<string, unknown>> {
   return apiFetch("/platform/alerts");
+}
+
+export async function getSloServicesRequest(): Promise<Record<string, unknown>> {
+  return apiFetch("/slo/services");
+}
+
+export async function getAgentPolicyRequest(): Promise<Record<string, unknown>> {
+  return apiFetch("/agent/policy");
+}
+
+export function mapSloServicesToUi(raw: Record<string, unknown>): {
+  services: ServiceSLOStatus[];
+  burnTiers: BurnTier[];
+} {
+  const rows = Array.isArray(raw.services)
+    ? (raw.services as Record<string, unknown>[])
+    : [];
+  const rawTiers = Array.isArray(raw.burn_tiers)
+    ? (raw.burn_tiers as Record<string, unknown>[])
+    : [];
+
+  const services: ServiceSLOStatus[] = rows.map((r) => {
+    const id = String(r.service || "");
+    const onEdge = Boolean(r.on_edge_path);
+    const obj = Number(r.objective ?? 0.999);
+    const sli = Number(r.sli ?? 1.0);
+    const budgetRem = Number(r.budget_remaining_pct ?? 100.0);
+    const burn1h = Number(r.burn_rate_1h ?? 0.0);
+    const burn5m = Number(r.burn_rate_5m ?? 0.0);
+    const openCnt = Number(r.open_incidents ?? 0);
+    return {
+      id,
+      name: id,
+      team: onEdge ? "Kolapata Edge Mesh" : "Internal Async Pool",
+      onEdgePath: onEdge,
+      objective: obj,
+      sli: onEdge ? sli : null,
+      rawErrorRate: Math.max(0, 1 - sli),
+      userVisibleErrorRate: onEdge ? Math.max(0, 1 - sli) : null,
+      internalErrorRate: onEdge ? 0 : Math.max(0, 1 - sli),
+      retryAmplification: 1.0,
+      budgetRemainingPct: budgetRem,
+      budgetConsumedPct: Math.max(0, 100 - budgetRem),
+      burnRate1h: onEdge ? burn1h : null,
+      burnRate5m: onEdge ? burn5m : null,
+      firingTier: openCnt > 0 && burn5m >= 14.4 ? 1 : openCnt > 0 && burn5m >= 6 ? 2 : null,
+      requestsTotal: 0,
+      requestsUserVisible: 0,
+      exclusions: [],
+      note:
+        openCnt > 0
+          ? `${openCnt} active incident(s) in PostgreSQL · measured at ${String(r.measured_at || id)}`
+          : `Measured at ${String(r.measured_at || id)}`,
+      provenance: "measured",
+    };
+  });
+
+  const maxBurn5m = services.reduce((m, s) => Math.max(m, s.burnRate5m ?? 0), 0);
+  const maxBurn1h = services.reduce((m, s) => Math.max(m, s.burnRate1h ?? 0), 0);
+
+  const burnTiers: BurnTier[] = rawTiers.map((t, idx) => {
+    const tierNum = Number(t.tier ?? idx + 1);
+    const threshold = Number(t.threshold ?? 14.4);
+    const longW = String(t.long_window || "1h");
+    const shortW = String(t.short_window || "5m");
+    return {
+      tier: tierNum,
+      label: String(t.label || `Tier ${tierNum}`),
+      longWindow: longW,
+      shortWindow: shortW,
+      threshold,
+      longBurn: maxBurn1h,
+      shortBurn: maxBurn5m,
+      firing: maxBurn1h >= threshold && maxBurn5m >= threshold,
+    };
+  });
+
+  return { services, burnTiers };
 }
 
 function asSignal(s: unknown): EvidenceItem["signal"] {

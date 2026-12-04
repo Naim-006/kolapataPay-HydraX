@@ -38,7 +38,6 @@ const NAV_ITEMS: {
   { href: "/learning", labelKey: "nav.learning", icon: BookOpen },
   { href: "/health", labelKey: "nav.health", icon: HeartPulse },
   { href: "/settings", labelKey: "nav.settings", icon: Settings },
-  { href: "/login", labelKey: "nav.auth", icon: LogIn },
 ];
 
 function TeaLeafMark({ className }: { className?: string }) {
@@ -82,6 +81,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const [confirmKill, setConfirmKill] = useState(false);
   const [killError, setKillError] = useState<string | null>(null);
+
+  const isStandalonePage = pathname === "/login" || (pathname === "/" && !user);
+
+  if (isStandalonePage) {
+    return (
+      <div className="min-h-screen relative flex flex-col">
+        <TeaBackdrop />
+        <div className="relative z-10 flex-1 flex flex-col">{children}</div>
+      </div>
+    );
+  }
 
   const openIncidents = incidents.filter((i) => i.status !== "RESOLVED");
 

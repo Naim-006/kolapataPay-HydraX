@@ -7,18 +7,21 @@ import React, {
   useEffect,
   useState,
 } from "react";
-import type { AutonomyLevel, Incident, Role, ServiceSLOStatus, ViewMode } from "./schemas";
-import { INCIDENTS_FIXTURE, SERVICES_SLO_FIXTURE } from "./mock-data";
+import type { AutonomyLevel, BurnTier, Incident, Role, ServiceSLOStatus, ViewMode } from "./schemas";
+import { BURN_TIERS_FIXTURE, INCIDENTS_FIXTURE, SERVICES_SLO_FIXTURE } from "./mock-data";
 import {
   ApiError,
+  getAgentPolicyRequest,
   getIncidentDetailRequest,
   getMeRequest,
+  getSloServicesRequest,
   getTrajectoryRequest,
   hasSessionHint,
   listIncidentsRequest,
   loginRequest,
   logoutRequest,
   mapBackendIncidentToUi,
+  mapSloServicesToUi,
   mapTrajectorySteps,
   setSessionHint,
   signupRequest,
@@ -55,10 +58,12 @@ interface OpsContextValue {
   setViewModeOverride: (mode: ViewMode | null) => void;
   services: ServiceSLOStatus[];
   setServices: React.Dispatch<React.SetStateAction<ServiceSLOStatus[]>>;
+  burnTiers: BurnTier[];
   incidents: Incident[];
   setIncidents: React.Dispatch<React.SetStateAction<Incident[]>>;
   policy: PolicyConfig;
   setPolicy: React.Dispatch<React.SetStateAction<PolicyConfig>>;
+  lastSyncedAt: string | null;
   refreshLiveIncidents: () => Promise<void>;
   upsertIncident: (incident: Incident) => void;
   signIn: (email: string, password: string) => Promise<AuthUser>;
@@ -68,6 +73,7 @@ interface OpsContextValue {
     password: string;
     role?: string;
   }) => Promise<AuthUser>;
+  adoptCookieSession: () => Promise<AuthUser>;
   signOut: () => Promise<void>;
 }
 
@@ -96,8 +102,10 @@ export function OpsProvider({ children }: { children: React.ReactNode }) {
   const [dataMode, setDataMode] = useState<"fixture" | "live">("fixture");
   const [viewModeOverride, setViewModeOverride] = useState<ViewMode | null>(null);
   const [services, setServices] = useState<ServiceSLOStatus[]>(SERVICES_SLO_FIXTURE);
+  const [burnTiers, setBurnTiers] = useState<BurnTier[]>(BURN_TIERS_FIXTURE);
   const [incidents, setIncidents] = useState<Incident[]>(INCIDENTS_FIXTURE);
   const [policy, setPolicy] = useState<PolicyConfig>(DEFAULT_POLICY);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
   const upsertIncident = useCallback((inc: Incident) => {
     setIncidents((prev) => {
@@ -111,7 +119,11 @@ export function OpsProvider({ children }: { children: React.ReactNode }) {
 
   const refreshLiveIncidents = useCallback(async () => {
     try {
-      const listed = await listIncidentsRequest();
+      const [listed, sloRaw, policyRaw] = await Promise.all([
+        listIncidentsRequest(),
+        getSloServicesRequest().catch(() => null),
+        getAgentPolicyRequest().catch(() => null),
+      ]);
       const rows = listed.incidents || [];
       if (rows.length > 0) {
         const detailed = await Promise.all(
@@ -131,12 +143,44 @@ export function OpsProvider({ children }: { children: React.ReactNode }) {
       } else {
         setIncidents([]);
       }
-      setServices((prev) => prev.map((s) => ({ ...s, provenance: "measured" })));
+      if (sloRaw) {
+        const mapped = mapSloServicesToUi(sloRaw);
+        if (mapped.services.length > 0) {
+          setServices(mapped.services);
+        }
+        if (mapped.burnTiers.length > 0) {
+          setBurnTiers(mapped.burnTiers);
+        }
+      }
+      if (policyRaw) {
+        setKillSwitchActive(Boolean(policyRaw.kill_switch_active));
+        const budgets = (policyRaw.budgets || {}) as Record<string, unknown>;
+        const defAuto = String(policyRaw.default_autonomy || "L2") as AutonomyLevel;
+        setPolicy((prev) => ({
+          ...prev,
+          defaultAutonomy: defAuto,
+          maxAgentSteps: Number(budgets.max_agent_steps ?? prev.maxAgentSteps),
+          maxToolCalls: Number(budgets.max_tool_calls ?? prev.maxToolCalls),
+          maxActionsPerHour: Number(budgets.max_actions_per_hour ?? prev.maxActionsPerHour),
+        }));
+      }
       setDataMode("live");
+      setLastSyncedAt(new Date().toISOString());
     } catch {
-      // Keep existing fixture/cached data if backend unavailable or unauthenticated
+      // Keep existing cached data if backend temporarily unreachable
     }
   }, []);
+
+  // Real-time 5-second background sync when authenticated and tab is visible
+  useEffect(() => {
+    if (!user) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void refreshLiveIncidents();
+      }
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [user, refreshLiveIncidents]);
 
   useEffect(() => {
     let active = true;
@@ -194,6 +238,16 @@ export function OpsProvider({ children }: { children: React.ReactNode }) {
     [refreshLiveIncidents]
   );
 
+  const adoptCookieSession = useCallback(async () => {
+    setSessionHint(true);
+    const me = await getMeRequest();
+    setUser(me);
+    setRole(me.uiRole);
+    setDataMode("live");
+    await refreshLiveIncidents();
+    return me;
+  }, [refreshLiveIncidents]);
+
   const signOut = useCallback(async () => {
     try {
       await logoutRequest();
@@ -203,7 +257,9 @@ export function OpsProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setDataMode("fixture");
     setServices(SERVICES_SLO_FIXTURE);
+    setBurnTiers(BURN_TIERS_FIXTURE);
     setIncidents(INCIDENTS_FIXTURE);
+    setLastSyncedAt(null);
   }, []);
 
   const toggleKillSwitch = useCallback(async (): Promise<string | null> => {
@@ -252,14 +308,17 @@ export function OpsProvider({ children }: { children: React.ReactNode }) {
         setViewModeOverride,
         services,
         setServices,
+        burnTiers,
         incidents,
         setIncidents,
         policy,
         setPolicy,
+        lastSyncedAt,
         refreshLiveIncidents,
         upsertIncident,
         signIn,
         signUp,
+        adoptCookieSession,
         signOut,
       }}
     >
