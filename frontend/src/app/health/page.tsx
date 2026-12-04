@@ -20,15 +20,15 @@ export default function PlatformHealthPage() {
 
   return (
     <div className="space-y-6">
-      <div className="border-b border-[var(--border-hairline)] pb-4 flex items-center justify-between">
+      <div className="border-b border-[var(--border)] pb-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-[20px] font-semibold tracking-tight">
+          <div className="flex items-center gap-3">
+            <h1 className="page-title">
               Platform Health &amp; Meta-Observability (R13, R17)
             </h1>
             <ProvenanceBadge kind={PLATFORM_HEALTH_FIXTURE.provenance} />
           </div>
-          <p className="mt-0.5 text-[13px] text-[var(--text-secondary)]">
+          <p className="mt-1 text-[14px] text-[var(--text-muted)]">
             Load-balanced API instances, separate worker, transactional outbox, outbound
             circuit breakers, and 14B self-alerts.
           </p>
@@ -36,43 +36,47 @@ export default function PlatformHealthPage() {
       </div>
 
       {/* API Instances & Worker */}
-      <section className="space-y-2.5">
-        <h2 className="text-[14px] font-semibold">
+      <section className="space-y-3">
+        <h2 className="section-title">
           Load-Balanced API Instances &amp; Worker (R17)
         </h2>
-        <div className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
-          <table className="w-full text-left border-collapse">
+        <div className="ops-table-wrap">
+          <table className="ops-table min-w-[780px]">
             <thead>
-              <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
-                <th className="px-3 py-2 micro-label">Component</th>
-                <th className="px-3 py-2 micro-label">Status</th>
-                <th className="px-3 py-2 micro-label text-right">p95 Latency</th>
-                <th className="px-3 py-2 micro-label text-right">Throughput / Queue</th>
-                <th className="px-3 py-2 micro-label text-right">Shared Store</th>
-                <th className="px-3 py-2 micro-label text-right">Chaos Test</th>
+              <tr>
+                <th className="px-4 whitespace-nowrap">Component</th>
+                <th className="px-4 whitespace-nowrap">Status</th>
+                <th className="px-4 text-right whitespace-nowrap">p95 Latency</th>
+                <th className="px-4 text-right whitespace-nowrap">Throughput / Queue</th>
+                <th className="px-4 text-right whitespace-nowrap">Shared Store</th>
+                <th className="px-4 text-right whitespace-nowrap">Chaos Test</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--border-hairline)] text-[13px]">
+            <tbody>
               {instances.map((inst) => (
                 <tr key={inst.id}>
-                  <td className="px-3 py-2.5 font-mono font-medium">{inst.id}</td>
-                  <td className="px-3 py-2.5">
+                  <td className="px-4 font-mono font-medium text-[var(--text)] whitespace-nowrap">
+                    {inst.id}
+                  </td>
+                  <td className="px-4 whitespace-nowrap">
                     <StatusBadge status={inst.status} />
                   </td>
-                  <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                  <td className="px-4 text-right font-mono tabular-nums whitespace-nowrap">
                     {inst.status === "healthy" ? `${inst.latencyP95Ms}ms` : "—"}
                   </td>
-                  <td className="px-3 py-2.5 text-right font-mono tabular-nums">
-                    {inst.status === "healthy" ? `${inst.reqPerSec} req/s` : "0 req/s (ejected by LB)"}
+                  <td className="px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                    {inst.status === "healthy"
+                      ? `${inst.reqPerSec} req/s`
+                      : "0 req/s (ejected by LB)"}
                   </td>
-                  <td className="px-3 py-2.5 text-right font-mono text-[12px]">
+                  <td className="px-4 text-right font-mono text-[12.5px] text-[var(--text-muted)] whitespace-nowrap">
                     {inst.dbConnected ? "connected" : "disconnected"}
                   </td>
-                  <td className="px-3 py-2.5 text-right">
+                  <td className="px-4 text-right whitespace-nowrap">
                     <button
                       type="button"
                       onClick={() => toggleInstance(inst.id)}
-                      className="rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11.5px] font-medium hover:bg-[var(--border-hairline)]"
+                      className="ops-btn text-[12.5px]"
                     >
                       {inst.status === "healthy" ? "Simulate Kill" : "Restore"}
                     </button>
@@ -80,22 +84,22 @@ export default function PlatformHealthPage() {
                 </tr>
               ))}
               <tr>
-                <td className="px-3 py-2.5 font-mono font-medium">
+                <td className="px-4 font-mono font-medium text-[var(--text)] whitespace-nowrap">
                   {PLATFORM_HEALTH_FIXTURE.worker.id}
                 </td>
-                <td className="px-3 py-2.5">
+                <td className="px-4 whitespace-nowrap">
                   <StatusBadge status={PLATFORM_HEALTH_FIXTURE.worker.status} />
                 </td>
-                <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                <td className="px-4 text-right font-mono tabular-nums whitespace-nowrap">
                   age {PLATFORM_HEALTH_FIXTURE.worker.oldestItemAgeSec}s
                 </td>
-                <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                <td className="px-4 text-right font-mono tabular-nums whitespace-nowrap">
                   queue depth: {PLATFORM_HEALTH_FIXTURE.worker.queueDepth}
                 </td>
-                <td className="px-3 py-2.5 text-right font-mono text-[12px]">
+                <td className="px-4 text-right font-mono text-[12.5px] text-[var(--text-muted)] whitespace-nowrap">
                   outbox pending: {PLATFORM_HEALTH_FIXTURE.outbox.pending}
                 </td>
-                <td className="px-3 py-2.5 text-right font-mono text-[11.5px] text-[var(--text-muted)]">
+                <td className="px-4 text-right text-[12.5px] text-[var(--text-muted)] whitespace-nowrap">
                   async worker
                 </td>
               </tr>
@@ -104,16 +108,19 @@ export default function PlatformHealthPage() {
         </div>
       </section>
 
-      {/* Circuit Breakers & 14B Alerts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <section className="space-y-2.5">
-          <h2 className="text-[14px] font-semibold">Outbound Adapter Circuit Breakers</h2>
-          <div className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] divide-y divide-[var(--border-hairline)]">
+      {/* Circuit Breakers & 14B Alerts (stack under 1000px) */}
+      <div className="grid grid-cols-1 min-[1000px]:grid-cols-2 gap-5">
+        <section className="space-y-3">
+          <h2 className="section-title">Outbound Adapter Circuit Breakers</h2>
+          <div className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] divide-y divide-[var(--border)] overflow-hidden">
             {PLATFORM_HEALTH_FIXTURE.breakers.map((b) => (
-              <div key={b.adapter} className="px-4 py-2.5 flex items-center justify-between text-[13px]">
-                <span className="font-mono">{b.adapter}</span>
-                <div className="flex items-center gap-3">
-                  <span className="font-mono text-[12px] text-[var(--text-secondary)]">
+              <div
+                key={b.adapter}
+                className="px-5 py-3 flex items-center justify-between gap-3 text-[13.5px]"
+              >
+                <span className="font-mono text-[var(--text)]">{b.adapter}</span>
+                <div className="flex items-center gap-3 shrink-0">
+                  <span className="font-mono text-[12px] text-[var(--text-muted)] tabular-nums">
                     failures: {b.failures}
                   </span>
                   <StatusBadge status={b.state} />
@@ -123,18 +130,23 @@ export default function PlatformHealthPage() {
           </div>
         </section>
 
-        <section className="space-y-2.5">
-          <h2 className="text-[14px] font-semibold">Platform 14B Alerts (R13)</h2>
-          <div className="rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] divide-y divide-[var(--border-hairline)]">
+        <section className="space-y-3">
+          <h2 className="section-title">Platform 14B Alerts (R13)</h2>
+          <div className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] divide-y divide-[var(--border)] overflow-hidden">
             {PLATFORM_HEALTH_FIXTURE.alerts14B.map((a) => (
-              <div key={a.id} className="px-4 py-2.5 flex items-center justify-between text-[13px]">
-                <div>
-                  <div className="font-medium">{a.name}</div>
-                  <div className="font-mono text-[11.5px] text-[var(--text-secondary)]">
+              <div
+                key={a.id}
+                className="px-5 py-3 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <div className="text-[14px] font-medium text-[var(--text)]">
+                    {a.name}
+                  </div>
+                  <div className="font-mono text-[12px] text-[var(--text-muted)] mt-0.5">
                     {a.condition}
                   </div>
                 </div>
-                <StatusBadge status={a.state} />
+                <StatusBadge status={a.state} className="shrink-0" />
               </div>
             ))}
           </div>

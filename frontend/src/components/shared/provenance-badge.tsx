@@ -11,26 +11,17 @@ export function ProvenanceBadge({
   className?: string;
 }) {
   const styles: Record<EvidenceKind, string> = {
-    implemented:
-      "bg-[var(--status-ok-bg)] text-[var(--status-ok-text)] border-[var(--status-ok-border)]",
+    implemented: "ops-chip-ok",
     measured:
-      "bg-[var(--accent-tint)] text-[var(--accent)] border-[var(--border-strong)]",
-    simulated:
-      "bg-[var(--status-warn-bg)] text-[var(--status-warn-text)] border-[var(--status-warn-border)]",
+      "bg-[var(--accent-bg)] text-[var(--accent)] border-[var(--border-strong)]",
+    simulated: "ops-chip-warn",
     proposed:
-      "bg-[var(--bg-subtle)] text-[var(--text-primary)] border-[var(--border-strong)]",
-    "fixture data":
-      "bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-hairline)]",
+      "bg-[var(--surface-2)] text-[var(--text)] border-[var(--border-strong)]",
+    "fixture data": "ops-chip-neutral",
   };
 
   return (
-    <span
-      className={cn(
-        "inline-flex items-center rounded-[4px] border px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none",
-        styles[kind],
-        className
-      )}
-    >
+    <span className={cn("ops-chip font-mono", styles[kind], className)}>
       {kind}
     </span>
   );
