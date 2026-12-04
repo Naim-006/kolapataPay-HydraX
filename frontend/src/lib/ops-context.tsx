@@ -25,6 +25,7 @@ import {
   mapTrajectorySteps,
   setSessionHint,
   signupRequest,
+  switchRoleRequest,
   toggleKillSwitchRequest,
   type AuthUser,
 } from "./api-client";
@@ -72,7 +73,9 @@ interface OpsContextValue {
     display_name: string;
     password: string;
     role?: string;
+    roles?: string[];
   }) => Promise<AuthUser>;
+  switchRole: (role: string) => Promise<AuthUser>;
   adoptCookieSession: () => Promise<AuthUser>;
   signOut: () => Promise<void>;
 }
@@ -227,6 +230,7 @@ export function OpsProvider({ children }: { children: React.ReactNode }) {
       display_name: string;
       password: string;
       role?: string;
+      roles?: string[];
     }) => {
       const created = await signupRequest(payload);
       setUser(created);
@@ -234,6 +238,17 @@ export function OpsProvider({ children }: { children: React.ReactNode }) {
       setDataMode("live");
       await refreshLiveIncidents();
       return created;
+    },
+    [refreshLiveIncidents]
+  );
+
+  const switchRole = useCallback(
+    async (nextRole: string) => {
+      const updated = await switchRoleRequest(nextRole);
+      setUser(updated);
+      setRole(updated.uiRole);
+      await refreshLiveIncidents();
+      return updated;
     },
     [refreshLiveIncidents]
   );
@@ -318,6 +333,7 @@ export function OpsProvider({ children }: { children: React.ReactNode }) {
         upsertIncident,
         signIn,
         signUp,
+        switchRole,
         adoptCookieSession,
         signOut,
       }}

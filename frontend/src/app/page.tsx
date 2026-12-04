@@ -93,7 +93,7 @@ export default function OverviewPage() {
           </button>
           <Link href="/scenarios" className="ops-btn ops-btn-primary h-9 px-4 text-[13px]">
             <FlaskConical className="h-3.5 w-3.5" />
-            Run test
+            Ingest Incident
           </Link>
         </div>
       </div>
@@ -101,44 +101,38 @@ export default function OverviewPage() {
       {/* Live Operations KPI Bar */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="ops-card p-4 space-y-1">
-          <div className="micro-label">Open problems</div>
+          <div className="micro-label">Open Incidents</div>
           <div className="text-[24px] font-bold font-mono text-[var(--text)] tabular-nums">
             {openCount}
           </div>
           <div className="text-[12.5px] text-[var(--text-muted)]">
-            {incidents.length} recorded
+            {incidents.length} total tracked in PostgreSQL
           </div>
         </div>
 
         <div className="ops-card p-4 space-y-1">
-          <div className="micro-label">Customer-facing services</div>
+          <div className="micro-label">Edge Mesh Health</div>
           <div className="text-[24px] font-bold font-mono text-[var(--accent)] tabular-nums">
             {healthyEdgeCount}/{edgeServices.length}
           </div>
           <div className="text-[12.5px] text-[var(--text-muted)]">
-            {healthyEdgeCount === edgeServices.length
-              ? "All meeting the 99.9% reliability target"
-              : `${healthyEdgeCount} of ${edgeServices.length} meeting the 99.9% reliability target`}
+            Edge services meeting 99.9% SLO
           </div>
         </div>
 
         <div className="ops-card p-4 space-y-1">
-          <div className="micro-label">AI control level</div>
+          <div className="micro-label">Self-Fixing Mode</div>
           <div className="text-[24px] font-bold font-mono text-[var(--text)]">
-            {killSwitchActive ? "L0" : policy.defaultAutonomy}
+            {killSwitchActive ? "L0 (Paused)" : policy.defaultAutonomy}
           </div>
           <div className="text-[12.5px] text-[var(--text-muted)]">
-            {killSwitchActive
-              ? "Emergency stop active (watch only)"
-              : policy.defaultAutonomy === "L1"
-                ? "AI only suggests. Protected by 8 safety checks"
-                : "Protected by 8 safety checks"}
+            {killSwitchActive ? "Global Kill Switch active" : "Protected by 8 safety guards"}
           </div>
         </div>
 
         <div className="ops-card p-4 flex flex-col justify-between gap-2">
           <div>
-            <div className="micro-label">On-call engineer</div>
+            <div className="micro-label">Active Operator</div>
             <div className="text-[15px] font-semibold text-[var(--text)] truncate mt-1">
               {user.display_name}
             </div>
@@ -151,7 +145,7 @@ export default function OverviewPage() {
               href={`/incidents/${incidents[0].id}`}
               className="text-[12.5px] font-medium text-[var(--accent)] hover:underline inline-flex items-center gap-1"
             >
-              Open latest problem <ArrowRight className="h-3.5 w-3.5" />
+              Open latest incident <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           )}
         </div>
@@ -162,16 +156,16 @@ export default function OverviewPage() {
             <div className="flex items-center justify-between gap-4">
               <h2 className="section-title">{t("overview.activeIncidents")}</h2>
               <span className="text-[13px] text-[var(--text-muted)] tabular-nums">
-                {incidents.length} recorded ·{" "}
+                {incidents.length} tracked ·{" "}
                 {incidents.filter((i) => i.status !== "RESOLVED").length} open
               </span>
             </div>
 
             {incidents.length === 0 ? (
               <EmptyState
-                title="No incidents yet"
-                description="Run a test scenario to see how the AI investigates."
-                actionLabel="Go to test scenarios"
+                title="No incidents recorded in PostgreSQL yet"
+                description="Run a scenario (like Scenario A: Connection pool collapsed) to create a live incident and inspect Gemini AI's investigation."
+                actionLabel="Go to Scenario Runner"
                 onAction={() => {
                   window.location.href = "/scenarios";
                 }}
@@ -282,9 +276,9 @@ export default function OverviewPage() {
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="section-title">Kolapata Pay service health</h2>
+                <h2 className="section-title">Kolapata Pay Service Health</h2>
                 <p className="mt-0.5 text-[13.5px] text-[var(--text-muted)]">
-                  Customer-facing services and background services at a glance.
+                  At-a-glance status across customer-facing Edge services and Internal background services.
                 </p>
               </div>
               <button
@@ -298,8 +292,8 @@ export default function OverviewPage() {
                   <ChevronRight className="h-4 w-4" />
                 )}
                 {showDeepSre
-                  ? "Hide advanced metrics"
-                  : "Show advanced metrics"}
+                  ? "Hide Advanced SRE Metrics & Burn Ladder"
+                  : "Show Advanced SRE Metrics & Burn Ladder"}
               </button>
             </div>
 
@@ -332,7 +326,7 @@ export default function OverviewPage() {
                       />
                     </div>
                     <div className="flex items-baseline justify-between text-[13px]">
-                      <span className="text-[var(--text-muted)]">Error rate</span>
+                      <span className="text-[var(--text-muted)]">Error Rate</span>
                       <span
                         className={cn(
                           "font-mono font-semibold tabular-nums",
@@ -341,11 +335,11 @@ export default function OverviewPage() {
                       >
                         {svc.userVisibleErrorRate !== null
                           ? `${svc.userVisibleErrorRate.toFixed(2)}%`
-                          : `${svc.rawErrorRate.toFixed(1)}% (background)`}
+                          : `${svc.rawErrorRate.toFixed(1)}% (internal)`}
                       </span>
                     </div>
                     <div className="flex items-baseline justify-between text-[12.5px] text-[var(--text-muted)]">
-                      <span>Allowed errors left (30 days)</span>
+                      <span>30d Budget Left</span>
                       <span className="font-mono tabular-nums">
                         {svc.budgetRemainingPct.toFixed(1)}%
                       </span>

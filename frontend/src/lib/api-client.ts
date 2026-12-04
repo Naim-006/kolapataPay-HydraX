@@ -18,6 +18,7 @@ export interface AuthUser {
   email: string;
   display_name: string;
   role: string;
+  roles?: string[];
   uiRole: Role;
   permissions?: string[];
 }
@@ -172,10 +173,20 @@ export async function signupRequest(payload: {
   display_name: string;
   password: string;
   role?: string;
+  roles?: string[];
 }): Promise<AuthUser> {
   const data = await apiFetch<{ user: Omit<AuthUser, "uiRole"> }>("/auth/signup", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+  setSessionHint(true);
+  return { ...data.user, uiRole: normalizeRoleForUi(data.user.role) };
+}
+
+export async function switchRoleRequest(role: string): Promise<AuthUser> {
+  const data = await apiFetch<{ user: Omit<AuthUser, "uiRole"> }>("/auth/switch-role", {
+    method: "POST",
+    body: JSON.stringify({ role }),
   });
   setSessionHint(true);
   return { ...data.user, uiRole: normalizeRoleForUi(data.user.role) };
@@ -247,6 +258,16 @@ export async function updateSloConfigRequest(payload: {
 }): Promise<Record<string, unknown>> {
   return apiFetch("/slo/config", {
     method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function parseLogsRequest(payload: {
+  raw_logs: string;
+  default_service?: string;
+}): Promise<Record<string, unknown>> {
+  return apiFetch("/logs/parse", {
+    method: "POST",
     body: JSON.stringify(payload),
   });
 }
@@ -414,6 +435,16 @@ export async function getCalibrationRequest(): Promise<Record<string, unknown>> 
 
 export async function listCorrectionsRequest(): Promise<Record<string, unknown>> {
   return apiFetch("/learning/corrections");
+}
+
+export async function listPirsRequest(): Promise<Record<string, unknown>> {
+  return apiFetch("/learning/pirs");
+}
+
+export async function getGitChangesRequest(
+  repo = "Naim-006/kolapataPay-HydraX"
+): Promise<Record<string, unknown>> {
+  return apiFetch(`/git/changes?repo=${encodeURIComponent(repo)}`);
 }
 
 export async function getPlatformHealthRequest(): Promise<Record<string, unknown>> {

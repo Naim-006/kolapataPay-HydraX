@@ -104,6 +104,7 @@ function AuthPageInner() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [selectedRole, setSelectedRole] = useState(ROLE_OPTIONS[0].value);
+  const [selectedRoles, setSelectedRoles] = useState<string[]>([ROLE_OPTIONS[0].value]);
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
   const roleMenuRef = useRef<HTMLDivElement>(null);
   const [googleStatus, setGoogleStatus] = useState<{
@@ -196,7 +197,8 @@ function AuthPageInner() {
               email,
               display_name: displayName,
               password,
-              role: selectedRole,
+              role: selectedRoles[0] || selectedRole,
+              roles: selectedRoles.length > 0 ? selectedRoles : [selectedRole],
             });
       setSuccessMsg(`Welcome, ${signedIn.display_name}! Taking you to your dashboard…`);
       router.push("/");
@@ -505,15 +507,22 @@ function AuthPageInner() {
                           className="absolute z-40 mt-1.5 w-full rounded-xl border border-[#d4a24f]/35 bg-[#0f1d19]/98 backdrop-blur-xl py-1.5 shadow-[0_18px_45px_rgba(0,0,0,0.65)]"
                         >
                           {ROLE_OPTIONS.map((r) => {
-                            const isSelected = r.value === selectedRole;
+                            const isSelected = selectedRoles.includes(r.value);
                             return (
                               <li
                                 key={r.value}
                                 role="option"
                                 aria-selected={isSelected}
                                 onClick={() => {
-                                  setSelectedRole(r.value);
-                                  setRoleMenuOpen(false);
+                                  setSelectedRoles((prev) => {
+                                    const next = prev.includes(r.value)
+                                      ? prev.length > 1
+                                        ? prev.filter((x) => x !== r.value)
+                                        : prev
+                                      : [...prev, r.value];
+                                    setSelectedRole(next[0]);
+                                    return next;
+                                  });
                                 }}
                                 className={cn(
                                   "px-3.5 py-2.5 cursor-pointer flex items-center justify-between gap-2 transition-colors",
@@ -523,12 +532,18 @@ function AuthPageInner() {
                                 )}
                               >
                                 <span className="text-[13.5px] font-medium">{r.plainLabel}</span>
+                                <span className="text-[11px] font-mono text-[#d4a24f]">
+                                  {isSelected ? "Selected" : "Add"}
+                                </span>
                               </li>
                             );
                           })}
                         </ul>
                       )}
                     </div>
+                    <p className="text-[11.5px] text-[#8ca398]">
+                      Active roles: {selectedRoles.join(" + ")}
+                    </p>
                   </div>
                 )}
 

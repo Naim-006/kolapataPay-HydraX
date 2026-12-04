@@ -50,6 +50,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     toggleKillSwitch,
     degradedReason,
     incidents,
+    switchRole,
     signOut,
   } = useOps();
 
@@ -164,6 +165,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <div className="text-[11.5px] font-mono text-[var(--accent)] truncate">
                     {user.uiRole}
                   </div>
+                  {user.roles && user.roles.length > 1 && (
+                    <select
+                      aria-label="Switch active role"
+                      value={user.role}
+                      onChange={(e) => void switchRole(e.target.value)}
+                      className="mt-1.5 w-full h-7 px-2 text-[11.5px] font-mono rounded-[6px] border border-[var(--border)] bg-[var(--glass)] text-[var(--text)]"
+                    >
+                      {user.roles.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
                 <button
                   type="button"

@@ -17,6 +17,7 @@ from backend.adapters.persistence.orm import (
     SloDefinitionRow,
     SloEvaluationRow,
 )
+from backend.adapters.reasoning.acl import parse_istio_access_log
 from backend.api.deps import get_incident_service
 from backend.application.fixture_loader import load_fixture_bundle
 from backend.application.service import IncidentCommandService
@@ -300,4 +301,188 @@ def list_slo_services(
         "services": services_out,
         "burn_tiers": default_burn_tiers,
         "count": len(services_out),
+    }
+
+
+_FLAG_MEANINGS = {
+    "UO": "Upstream Overflow (Connection pool exhausted)",
+    "UT": "Upstream Request Timeout (Deadline exceeded)",
+    "UH": "No Healthy Upstream (Host ejected by outlier detection)",
+    "UC": "Upstream Connection Termination",
+    "URX": "Upstream Retry Limit Exceeded",
+    "RL": "Rate Limited locally (429 — excluded from customer SLO)",
+}
+
+
+class ParseLogsRequest(BaseModel):
+    raw_logs: str = Field(min_length=3, max_length=25000)
+    default_service: str = Field(default="payments-api", min_length=2, max_length=128)
+
+
+@router.post("/logs/parse")
+def parse_raw_logs(
+    payload: ParseLogsRequest,
+    _user: AuthenticatedUser = Depends(require_perm("incidents:read")),
+) -> dict[str, Any]:
+    """Parse raw Istio TEXT or JSON access logs via the ACL parser and detect errors."""
+    import json
+
+    lines = [ln.strip() for ln in payload.raw_logs.splitlines() if ln.strip()]
+    entries: list[dict[str, Any]] = []
+    flag_counts: dict[str, int] = {}
+    error_count = 0
+    excluded_count = 0
+
+    for idx, line in enumerate(lines, start=1):
+        raw_input: str | dict[str, Any] = line
+        if line.startswith("{") and line.endswith("}"):
+            try:
+                loaded = json.loads(line)
+                if isinstance(loaded, dict):
+                    raw_input = loaded
+            except Exception:
+                raw_input = line
+
+        parsed = parse_istio_access_log(raw_input, default_service=payload.default_service)
+        flags = str(parsed.get("response_flags") or "").strip()
+        status = parsed.get("status_code")
+        try:
+            status_num = int(status) if status is not None else None
+        except (TypeError, ValueError):
+            status_num = None
+
+        flag_list = [f.strip() for f in flags.split(",") if f.strip()]
+        is_rl = status_num == 429 or "RL" in flag_list
+        is_err = (not is_rl) and (
+            (status_num is not None and status_num >= 500)
+            or any(f in {"UO", "UT", "UH", "UC", "URX"} for f in flag_list)
+            or "error" in str(parsed.get("message", "")).lower()
+            or "overflow" in str(parsed.get("message", "")).lower()
+            or "timeout" in str(parsed.get("message", "")).lower()
+        )
+        if is_rl:
+            excluded_count += 1
+        elif is_err:
+            error_count += 1
+
+        for f in flag_list:
+            flag_counts[f] = flag_counts.get(f, 0) + 1
+
+        entries.append(
+            {
+                "line_no": idx,
+                "service": parsed.get("service") or payload.default_service,
+                "status_code": status_num,
+                "response_flags": flags or "NONE",
+                "flag_meaning": _FLAG_MEANINGS.get(flag_list[0] if flag_list else "", "Normal / Unflagged"),
+                "upstream_cluster": parsed.get("upstream_cluster"),
+                "request_id": parsed.get("request_id"),
+                "classification": "EXCLUDED_RL" if is_rl else ("ERROR" if is_err else "OK"),
+                "message": str(parsed.get("message", ""))[:220],
+            }
+        )
+
+    total = len(entries)
+    eligible = max(1, total - excluded_count)
+    detected_error_rate = round(error_count / eligible, 4) if total > 0 else 0.0
+    dominant_flag = max(flag_counts.items(), key=lambda kv: kv[1])[0] if flag_counts else "NONE"
+
+    return {
+        "total_lines": total,
+        "error_lines": error_count,
+        "excluded_lines": excluded_count,
+        "detected_error_rate": detected_error_rate,
+        "dominant_flag": dominant_flag,
+        "dominant_meaning": _FLAG_MEANINGS.get(dominant_flag, "No Envoy error flag detected"),
+        "flag_counts": flag_counts,
+        "entries": entries,
+    }
+
+
+@router.get("/git/changes")
+def list_github_and_mesh_changes(
+    repo: str = Query(default="Naim-006/kolapataPay-HydraX"),
+    limit: int = Query(default=6, ge=1, le=20),
+    session: Session = Depends(get_db),
+    _user: AuthenticatedUser = Depends(require_perm("incidents:read")),
+) -> dict[str, Any]:
+    """Fetch recent commits from GitHub API (with local git log + DB fallback)."""
+    import httpx
+    import subprocess
+
+    github_commits: list[dict[str, Any]] = []
+    source_used = "github_api"
+    try:
+        resp = httpx.get(
+            f"https://api.github.com/repos/{repo}/commits",
+            params={"per_page": limit},
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "chabagan-ops-ai"},
+            timeout=4.0,
+        )
+        if resp.status_code == 200:
+            for item in resp.json()[:limit]:
+                commit_obj = item.get("commit") or {}
+                author_obj = commit_obj.get("author") or {}
+                github_commits.append(
+                    {
+                        "sha": str(item.get("sha", ""))[:8],
+                        "message": str(commit_obj.get("message", "")).splitlines()[0],
+                        "author": str(author_obj.get("name") or "unknown"),
+                        "committed_at": str(author_obj.get("date") or ""),
+                        "url": str(item.get("html_url") or ""),
+                        "source": "github_api",
+                    }
+                )
+        else:
+            source_used = "local_git_fallback"
+    except Exception:
+        source_used = "local_git_fallback"
+
+    if not github_commits:
+        try:
+            proc = subprocess.run(
+                ["git", "log", f"-n{limit}", "--pretty=format:%h|%an|%aI|%s"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            )
+            for line in proc.stdout.splitlines():
+                parts = line.split("|", 3)
+                if len(parts) == 4:
+                    github_commits.append(
+                        {
+                            "sha": parts[0],
+                            "author": parts[1],
+                            "committed_at": parts[2],
+                            "message": parts[3],
+                            "url": f"https://github.com/{repo}/commit/{parts[0]}",
+                            "source": "local_git",
+                        }
+                    )
+        except Exception:
+            pass
+
+    db_changes = session.scalars(
+        select(ChangeEventRow).order_by(ChangeEventRow.committed_at.desc()).limit(limit)
+    ).all()
+
+    return {
+        "repo": repo,
+        "source": source_used if github_commits else "postgresql",
+        "commits": github_commits,
+        "mesh_changes": [
+            {
+                "id": str(c.id),
+                "change_ref": c.change_ref,
+                "object_name": c.object_name,
+                "field": c.field,
+                "previous_value": c.previous_value,
+                "current_value": c.current_value,
+                "author": c.author,
+                "is_emergency": c.is_emergency,
+                "committed_at_bst": format_bst(c.committed_at),
+            }
+            for c in db_changes
+        ],
     }

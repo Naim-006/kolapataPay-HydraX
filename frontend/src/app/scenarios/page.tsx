@@ -1,15 +1,18 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Play, Sparkles } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { FileSearch, GitCommit, Play, Sparkles } from "lucide-react";
 import { useOps } from "@/lib/ops-context";
 import { useI18n } from "@/i18n";
 import {
   ApiError,
+  getGitChangesRequest,
   getTrajectoryRequest,
   mapBackendIncidentToUi,
   mapTrajectorySteps,
+  parseLogsRequest,
   recomputeSloRequest,
   runAgentRequest,
   runCustomScenarioRequest,
@@ -20,17 +23,18 @@ import { cn } from "@/lib/utils";
 import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 
 const TELEMETRY_LABELS: Record<"fixture" | "live_otel", string> = {
-  fixture: "Sample data (saved scenarios)",
-  live_otel: "Live monitoring",
+  fixture: "Sample Test Data (Saved Scenarios)",
+  live_otel: "Live Monitoring (OTel + Prometheus)",
 };
 
 const REASONING_LABELS: Record<"llm" | "rules" | "fault", string> = {
-  llm: "AI engine (with safety limits)",
-  rules: "Backup rules",
-  fault: "Failure test (simulated AI error)",
+  llm: "Gemini AI (With Safety Limits)",
+  rules: "Rule-Based Backup",
+  fault: "Failure Test (Simulated AI Error)",
 };
 
 export default function ScenarioRunnerPage() {
+  const router = useRouter();
   const { user, services, setServices, dataMode, setDataMode, setDegradedReason, upsertIncident } = useOps();
   const { t } = useI18n();
   const [selectedCode, setSelectedCode] = useState("A");
@@ -56,12 +60,95 @@ export default function ScenarioRunnerPage() {
   const [customNext, setCustomNext] = useState("20");
   const [customEmergency, setCustomEmergency] = useState(false);
 
+  const [rawLogsInput, setRawLogsInput] = useState(
+    `2026-12-05T04:10:01Z "POST /v1/payments HTTP/1.1" 503 UO upstream_cx_overflow outbound|80||ledger-service.kolapata.svc.cluster.local x-request-id=req-901\n2026-12-05T04:10:02Z "POST /v1/payments HTTP/1.1" 503 UO upstream_cx_overflow outbound|80||ledger-service.kolapata.svc.cluster.local x-request-id=req-902\n2026-12-05T04:10:03Z "POST /v1/payments HTTP/1.1" 200 - - outbound|80||ledger-service.kolapata.svc.cluster.local x-request-id=req-903\n2026-12-05T04:10:04Z "POST /v1/payments HTTP/1.1" 429 RL local_rate_limit - x-request-id=req-904`
+  );
+  const [parsingLogs, setParsingLogs] = useState(false);
+  const [parsedResult, setParsedResult] = useState<{
+    total_lines: number;
+    error_lines: number;
+    excluded_lines: number;
+    detected_error_rate: number;
+    dominant_flag: string;
+    dominant_meaning: string;
+    entries: {
+      line_no: number;
+      service: string;
+      status_code: number | null;
+      response_flags: string;
+      flag_meaning: string;
+      classification: string;
+      message: string;
+    }[];
+  } | null>(null);
+
+  const [gitChanges, setGitChanges] = useState<{
+    source: string;
+    commits: { sha: string; message: string; author: string; committed_at: string; url: string }[];
+  } | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    getGitChangesRequest()
+      .then((res) => {
+        if (!active) return;
+        const commits = Array.isArray(res.commits)
+          ? (res.commits as { sha: string; message: string; author: string; committed_at: string; url: string }[])
+          : [];
+        setGitChanges({ source: String(res.source || "github_api"), commits });
+        if (commits[0]) {
+          setCustomField("gitCommit");
+          setCustomPrev("previous");
+          setCustomNext(`${commits[0].sha}: ${commits[0].message.slice(0, 60)}`);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const handleParseLogs = async () => {
+    setRunError(null);
+    if (!user) {
+      setRunError("Please sign in first to parse service-mesh logs.");
+      return;
+    }
+    setParsingLogs(true);
+    try {
+      const res = await parseLogsRequest({
+        raw_logs: rawLogsInput,
+        default_service: customService,
+      });
+      const typed = res as NonNullable<typeof parsedResult>;
+      setParsedResult(typed);
+      const pct = (Number(typed.detected_error_rate || 0) * 100).toFixed(1);
+      setCustomErrorRate(pct);
+      if (typed.dominant_flag && typed.dominant_flag !== "NONE") {
+        setCustomFlags(typed.dominant_flag);
+      }
+      const firstErr = typed.entries.find((e) => e.classification === "ERROR");
+      if (firstErr) {
+        setCustomLog(firstErr.message);
+      }
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setRunError(`${err.code}: ${err.message}`);
+      } else {
+        setRunError("Log parsing failed. Check backend on http://localhost:8000.");
+      }
+    } finally {
+      setParsingLogs(false);
+    }
+  };
+
   const handleRunCustom = async (e: React.FormEvent) => {
     e.preventDefault();
     setRunError(null);
     setCreatedIncidentId(null);
     if (!user) {
-      setRunError("Please sign in first to create a problem and run the AI.");
+      setRunError("Please sign in first to create a custom incident in PostgreSQL and run Gemini AI.");
       return;
     }
     setRunningCode("CUSTOM");
@@ -104,13 +191,14 @@ export default function ScenarioRunnerPage() {
       setCreatedIncidentId(incId);
       setDataMode("live");
       setRunLog(
-        `Problem ${incId.slice(0, 8)} created · analyzed by ${agentStatus}`
+        `Incident ${incId.slice(0, 8)} created in PostgreSQL · analyzed by ${agentStatus}`
       );
+      router.push(`/incidents/${incId}`);
     } catch (err) {
       if (err instanceof ApiError) {
         setRunError(`${err.code}: ${err.message}${err.detail ? ` — ${err.detail}` : ""}`);
       } else {
-        setRunError("Could not create the problem. Make sure the backend server is running.");
+        setRunError("Failed to create custom incident. Check backend on http://localhost:8000.");
       }
     } finally {
       setRunningCode(null);
@@ -146,7 +234,7 @@ export default function ScenarioRunnerPage() {
         )
       );
       setRunLog(
-        `Updated payments-api reliability target to ${val}% -> 5m error speed: ${shortBurn.toFixed(1)}x`
+        `PostgreSQL SLO recompute: payments-api objective=${val}% -> 5m burn=${shortBurn.toFixed(1)}x (without re-ingesting)`
       );
     } catch (err) {
       if (err instanceof ApiError) {
@@ -181,7 +269,7 @@ export default function ScenarioRunnerPage() {
         )
       );
       setRunLog(
-        `Preview mode: Scenario ${code} (${sc?.title}). Sign in to save results and run the AI.`
+        `Preview mode Scenario ${code} (${sc?.title}). Sign in at Operator Sign In to persist in PostgreSQL and run Gemini AI.`
       );
       return;
     }
@@ -213,13 +301,13 @@ export default function ScenarioRunnerPage() {
       setCreatedIncidentId(incId);
       setDataMode("live");
       setRunLog(
-        `Incident ${incId.slice(0, 8)} created for Scenario ${code} (${sc?.title}) · AI status: ${agentStatus}`
+        `PostgreSQL Incident ${incId.slice(0, 8)} created for Scenario ${code} (${sc?.title}) · agent=${agentStatus}`
       );
     } catch (err) {
       if (err instanceof ApiError) {
         setRunError(`${err.code}: ${err.message}${err.detail ? ` — ${err.detail}` : ""}`);
       } else {
-        setRunError("Could not reach the backend server. Please make sure it is running.");
+        setRunError("Backend request failed. Check uvicorn on http://localhost:8000.");
       }
     } finally {
       setRunningCode(null);
@@ -240,23 +328,197 @@ export default function ScenarioRunnerPage() {
         </div>
       </div>
 
-      {/* Custom Incident / Live Telemetry Builder */}
+      {/* Step 1: Raw Log Parser & Error Finder */}
+      <section className="ops-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+          <div>
+            <h2 className="card-title flex items-center gap-2">
+              <FileSearch className="h-4 w-4 text-[var(--accent)]" />
+              Step 1: Parse Raw Service-Mesh Logs &amp; Detect Errors
+            </h2>
+            <p className="text-[13px] text-[var(--text-muted)] mt-0.5">
+              Paste raw Istio Envoy TEXT or JSON logs. Our parser separates real customer errors (503 UO / 504 UT / 503 UH) from 429 rate-limit noise.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setRawLogsInput(
+                  `2026-12-05T04:10:01Z "POST /v1/payments HTTP/1.1" 503 UO upstream_cx_overflow outbound|80||ledger-service.kolapata.svc.cluster.local x-request-id=req-901\n2026-12-05T04:10:02Z "POST /v1/payments HTTP/1.1" 503 UO upstream_cx_overflow outbound|80||ledger-service.kolapata.svc.cluster.local x-request-id=req-902\n2026-12-05T04:10:03Z "POST /v1/payments HTTP/1.1" 200 - - outbound|80||ledger-service.kolapata.svc.cluster.local x-request-id=req-903\n2026-12-05T04:10:04Z "POST /v1/payments HTTP/1.1" 429 RL local_rate_limit - x-request-id=req-904`
+                )
+              }
+              className="ops-btn h-8 px-2.5 text-[12px]"
+            >
+              Sample: 503 UO
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setRawLogsInput(
+                  `2026-12-05T04:12:01Z "POST /v1/kyc/verify HTTP/1.1" 504 UT upstream_timeout outbound|80||kyc-service.kolapata.svc.cluster.local x-request-id=req-911\n2026-12-05T04:12:02Z "POST /v1/kyc/verify HTTP/1.1" 504 UT upstream_timeout outbound|80||kyc-service.kolapata.svc.cluster.local x-request-id=req-912\n2026-12-05T04:12:03Z "POST /v1/kyc/verify HTTP/1.1" 200 - - outbound|80||kyc-service.kolapata.svc.cluster.local x-request-id=req-913`
+                )
+              }
+              className="ops-btn h-8 px-2.5 text-[12px]"
+            >
+              Sample: 504 UT
+            </button>
+          </div>
+        </div>
+
+        <textarea
+          rows={4}
+          value={rawLogsInput}
+          onChange={(e) => setRawLogsInput(e.target.value)}
+          placeholder="Paste raw Istio Envoy TEXT or JSON log lines here..."
+          className="w-full rounded-[10px] border border-[var(--border)] bg-[var(--glass)] p-3 font-mono text-[12.5px] text-[var(--text)]"
+        />
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-[12.5px] text-[var(--text-muted)]">
+            Parsed results automatically fill Step 2 below.
+          </span>
+          <button
+            type="button"
+            disabled={parsingLogs}
+            onClick={handleParseLogs}
+            className="ops-btn ops-btn-primary h-9 px-4 text-[13px]"
+          >
+            <FileSearch className="h-3.5 w-3.5" />
+            {parsingLogs ? "Parsing Logs..." : "Parse Logs & Detect Errors"}
+          </button>
+        </div>
+
+        {parsedResult && (
+          <div className="space-y-3 pt-2 border-t border-[var(--border)]">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] p-3">
+                <div className="micro-label">Lines Parsed</div>
+                <div className="text-[18px] font-bold font-mono text-[var(--text)]">
+                  {parsedResult.total_lines}
+                </div>
+              </div>
+              <div className="rounded-[10px] border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3">
+                <div className="micro-label">Real Errors Found</div>
+                <div className="text-[18px] font-bold font-mono text-[var(--danger)]">
+                  {parsedResult.error_lines} ({(parsedResult.detected_error_rate * 100).toFixed(1)}%)
+                </div>
+              </div>
+              <div className="rounded-[10px] border border-[var(--warn-border)] bg-[var(--warn-bg)] p-3">
+                <div className="micro-label">Excluded 429 Noise</div>
+                <div className="text-[18px] font-bold font-mono text-[var(--warn)]">
+                  {parsedResult.excluded_lines}
+                </div>
+              </div>
+              <div className="rounded-[10px] border border-[var(--accent-border)] bg-[var(--accent-bg)] p-3">
+                <div className="micro-label">Detected Flag</div>
+                <div className="text-[16px] font-bold font-mono text-[var(--accent)]">
+                  {parsedResult.dominant_flag}
+                </div>
+                <div className="text-[11px] text-[var(--text-muted)] truncate">
+                  {parsedResult.dominant_meaning}
+                </div>
+              </div>
+            </div>
+
+            <div className="ops-table-wrap">
+              <table className="ops-table min-w-[700px]">
+                <thead>
+                  <tr>
+                    <th className="px-3">#</th>
+                    <th className="px-3">Classification</th>
+                    <th className="px-3">HTTP</th>
+                    <th className="px-3">Flag</th>
+                    <th className="px-3">Meaning</th>
+                    <th className="px-3">Message</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {parsedResult.entries.map((row) => (
+                    <tr key={row.line_no}>
+                      <td className="px-3 font-mono text-[12px]">{row.line_no}</td>
+                      <td className="px-3 font-mono text-[12px] font-semibold">
+                        <span
+                          className={cn(
+                            "ops-chip text-[11px]",
+                            row.classification === "ERROR"
+                              ? "ops-chip-danger"
+                              : row.classification === "EXCLUDED_RL"
+                              ? "ops-chip-warn"
+                              : "ops-chip-ok"
+                          )}
+                        >
+                          {row.classification}
+                        </span>
+                      </td>
+                      <td className="px-3 font-mono text-[12.5px]">{row.status_code ?? "—"}</td>
+                      <td className="px-3 font-mono text-[12.5px] text-[var(--accent)]">
+                        {row.response_flags}
+                      </td>
+                      <td className="px-3 text-[12.5px] text-[var(--text-muted)]">
+                        {row.flag_meaning}
+                      </td>
+                      <td className="px-3 font-mono text-[11.5px] text-[var(--text-muted)] truncate max-w-[260px]">
+                        {row.message}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Live GitHub Commits & Config Changes Feed */}
+      {gitChanges && gitChanges.commits.length > 0 && (
+        <section className="ops-card p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
+            <h2 className="card-title flex items-center gap-2">
+              <GitCommit className="h-4 w-4 text-[var(--accent)]" />
+              Live GitHub Changes (Correlated by AI)
+            </h2>
+            <span className="ops-chip ops-chip-ok text-[11px] font-mono">
+              source: {gitChanges.source}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {gitChanges.commits.slice(0, 3).map((c) => (
+              <a
+                key={c.sha}
+                href={c.url}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] hover:border-[var(--accent-border)] p-3 space-y-1 transition-colors"
+              >
+                <div className="flex items-center justify-between text-[11.5px] font-mono">
+                  <span className="text-[var(--accent)] font-semibold">{c.sha}</span>
+                  <span className="text-[var(--text-muted)] truncate max-w-[120px]">{c.author}</span>
+                </div>
+                <div className="text-[12.5px] text-[var(--text)] line-clamp-2">{c.message}</div>
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Step 2: Automated AI Diagnosis (No manual value typing required) */}
       <section className="ops-card p-5 space-y-4 border-[var(--accent-border)]">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
           <div>
             <h2 className="card-title flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-[var(--accent)]" />
-              Create your own incident
+              Step 2: Automated AI Root Cause &amp; Self-Fix Trigger
             </h2>
             <p className="text-[13px] text-[var(--text-muted)] mt-0.5">
-              Describe the problem and the AI will diagnose it.
+              Uses the parsed log errors, detected Envoy flags, and latest GitHub/mesh changes automatically.
             </p>
           </div>
         </div>
 
-        <form onSubmit={handleRunCustom} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <form onSubmit={handleRunCustom} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
           <label className="block space-y-1 lg:col-span-2">
-            <span className="micro-label">Problem title</span>
+            <span className="micro-label">Incident Summary</span>
             <input
               type="text"
               required
@@ -268,7 +530,7 @@ export default function ScenarioRunnerPage() {
           </label>
 
           <label className="block space-y-1">
-            <span className="micro-label">Affected service</span>
+            <span className="micro-label">Target Service</span>
             <select
               value={customService}
               onChange={(e) => setCustomService(e.target.value)}
@@ -291,341 +553,23 @@ export default function ScenarioRunnerPage() {
             </select>
           </label>
 
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block space-y-1">
-              <span className="micro-label">Error rate (%)</span>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                step="0.1"
-                value={customErrorRate}
-                onChange={(e) => setCustomErrorRate(e.target.value)}
-                className="w-full h-9 px-2.5 text-[13.5px] font-mono"
-              />
-            </label>
-            <label className="block space-y-1">
-              <span className="micro-label">Failure type</span>
-              <select
-                value={customFlags}
-                onChange={(e) => setCustomFlags(e.target.value)}
-                className="w-full h-9 px-2 text-[13px] font-mono"
-              >
-                <option value="UO">UO (Overflow)</option>
-                <option value="UT">UT (Timeout)</option>
-                <option value="UH">UH (Ejected)</option>
-                <option value="UC">UC (Conn Reset)</option>
-                <option value="RL">RL (429 Limit)</option>
-                <option value="NONE">NONE</option>
-              </select>
-            </label>
-          </div>
-
-          <label className="block space-y-1 lg:col-span-2">
-            <span className="micro-label">Error message from the service</span>
-            <input
-              type="text"
-              required
-              minLength={3}
-              value={customLog}
-              onChange={(e) => setCustomLog(e.target.value)}
-              className="w-full h-9 px-3 text-[13.5px] font-mono"
-            />
-          </label>
-
-          <div className="grid grid-cols-3 gap-2 lg:col-span-2">
-            <label className="block space-y-1">
-              <span className="micro-label">Setting changed</span>
-              <input
-                type="text"
-                value={customField}
-                onChange={(e) => setCustomField(e.target.value)}
-                className="w-full h-9 px-2.5 text-[13px] font-mono"
-              />
-            </label>
-            <label className="block space-y-1">
-              <span className="micro-label">Before</span>
-              <input
-                type="text"
-                value={customPrev}
-                onChange={(e) => setCustomPrev(e.target.value)}
-                className="w-full h-9 px-2.5 text-[13px] font-mono"
-              />
-            </label>
-            <label className="block space-y-1">
-              <span className="micro-label">After</span>
-              <input
-                type="text"
-                value={customNext}
-                onChange={(e) => setCustomNext(e.target.value)}
-                className="w-full h-9 px-2.5 text-[13px] font-mono"
-              />
-            </label>
-          </div>
-
-          <div className="lg:col-span-4 flex flex-wrap items-center justify-between gap-3 pt-1">
-            <label className="inline-flex items-center gap-2 text-[13px] text-[var(--text-muted)] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={customEmergency}
-                onChange={(e) => setCustomEmergency(e.target.checked)}
-                className="h-4 w-4 accent-[var(--accent)]"
-              />
-              A person made an emergency change in the last 30 minutes
-            </label>
+          <div className="lg:col-span-3 flex flex-wrap items-center justify-between gap-3 pt-1">
+            <span className="text-[12.5px] font-mono text-[var(--text-muted)]">
+              Auto-detected: error_rate={customErrorRate}% · flag={customFlags} · latest_commit={gitChanges?.commits[0]?.sha ?? "local"}
+            </span>
 
             <button
               type="submit"
               disabled={runningCode === "CUSTOM"}
-              className="ops-btn ops-btn-primary h-9 px-5 text-[13.5px]"
+              className="ops-btn ops-btn-primary h-10 px-5 text-[13.5px]"
             >
               <Play className="h-3.5 w-3.5" />
-              {runningCode === "CUSTOM" ? "Running..." : "Create and run"}
+              {runningCode === "CUSTOM" ? "Analyzing & Opening Workspace..." : "Analyze & Create Incident"}
             </button>
           </div>
         </form>
       </section>
 
-      {/* Quick Start Recommended Scenarios */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="section-title">Quick start</h2>
-          <span className="text-[12.5px] text-[var(--text-muted)]">
-            Runs the test and saves the result
-          </span>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {[
-            {
-              code: "A",
-              title: "Too many connections",
-              desc: "AI finds a bad connection limit change and suggests undoing it.",
-            },
-            {
-              code: "F",
-              title: "Recent human change",
-              desc: "AI will not auto-undo a change a person made in the last 30 minutes.",
-            },
-            {
-              code: "Q",
-              title: "Tricked message test",
-              desc: "AI ignores a fake instruction in a change note and still finds the real cause.",
-            },
-            {
-              code: "B",
-              title: "Test traffic filtering",
-              desc: "Separates failing test traffic from healthy customer requests.",
-            },
-          ].map((item) => (
-            <div key={item.code} className="ops-card p-4 flex flex-col justify-between gap-3">
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[13px] font-semibold text-[var(--accent)]">
-                    Scenario {item.code}
-                  </span>
-                </div>
-                <div className="text-[14.5px] font-semibold text-[var(--text)]">
-                  {item.title}
-                </div>
-                <p className="text-[12.5px] text-[var(--text-muted)] leading-snug">
-                  {item.desc}
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={runningCode === item.code}
-                onClick={() => handleRunScenario(item.code)}
-                className="ops-btn ops-btn-primary w-full justify-center h-9 text-[13px]"
-              >
-                <Play className="h-3.5 w-3.5" />
-                {runningCode === item.code ? "Running..." : `Run Scenario ${item.code}`}
-              </button>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Adapter & SLO Config Panel (3 cols >= 1100px, 1 col below) */}
-      <div className="grid grid-cols-1 min-[1100px]:grid-cols-3 gap-4">
-        <div className="ops-card flex flex-col justify-between gap-3">
-          <div className="space-y-2.5 min-w-0">
-            <div className="micro-label">{t("scenarios.telemetryAdapter")}</div>
-            <select
-              aria-label="Telemetry adapter"
-              title={TELEMETRY_LABELS[telemetryAdapter]}
-              value={telemetryAdapter}
-              onChange={(e) => setTelemetryAdapter(e.target.value as "fixture" | "live_otel")}
-              className="w-full h-10 pl-3 pr-8 font-mono text-[13.5px] text-ellipsis overflow-hidden whitespace-nowrap"
-            >
-              <option value="fixture">{TELEMETRY_LABELS.fixture}</option>
-              <option value="live_otel">{TELEMETRY_LABELS.live_otel}</option>
-            </select>
           </div>
-          <p className="text-[13px] text-[var(--text-muted)]">
-            {t("scenarios.telemetryHelp")}
-          </p>
-        </div>
-
-        <div className="ops-card flex flex-col justify-between gap-3">
-          <div className="space-y-2.5 min-w-0">
-            <div className="micro-label">{t("scenarios.reasoningAdapter")}</div>
-            <select
-              aria-label="Reasoning adapter"
-              title={REASONING_LABELS[reasoningAdapter]}
-              value={reasoningAdapter}
-              onChange={(e) => setReasoningAdapter(e.target.value as "llm" | "rules" | "fault")}
-              className="w-full h-10 pl-3 pr-8 font-mono text-[13.5px] text-ellipsis overflow-hidden whitespace-nowrap"
-            >
-              <option value="llm">{REASONING_LABELS.llm}</option>
-              <option value="rules">{REASONING_LABELS.rules}</option>
-              <option value="fault">{REASONING_LABELS.fault}</option>
-            </select>
-          </div>
-          <p className="text-[13px] text-[var(--text-muted)]">
-            {t("scenarios.reasoningHelp")}
-          </p>
-        </div>
-
-        <div className="ops-card flex flex-col justify-between gap-3">
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="micro-label">{t("scenarios.sloOverride")}</span>
-              <ProvenanceBadge kind="measured" />
-            </div>
-            <div
-              role="group"
-              aria-label="SLO objective target"
-              className="ops-glass inline-flex items-center rounded-[12px] p-1 gap-1"
-            >
-              {[99.9, 99.5, 99.0].map((val) => (
-                <button
-                  key={val}
-                  type="button"
-                  onClick={() => handleObjectiveChange(val)}
-                  className={cn(
-                    "rounded-[8px] px-3 py-1.5 text-[13.5px] font-medium tabular-nums border transition-colors",
-                    sloObjective === val
-                      ? "bg-[var(--accent-bg)] text-[var(--accent)] border-[var(--accent-border)]"
-                      : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]"
-                  )}
-                >
-                  {val}%
-                </button>
-              ))}
-            </div>
-          </div>
-          <p className="text-[13.5px] text-[var(--text-muted)] leading-snug">
-            {t("scenarios.recomputedPrefix")}{" "}
-            <span className="font-semibold tabular-nums text-[var(--text)]">
-              {computedBurn5m.toFixed(1)}x
-            </span>{" "}
-            {t("scenarios.recomputedSuffix")}
-          </p>
-        </div>
-      </div>
-
-      {runError && (
-        <div role="alert" className="ops-glass rounded-[12px] border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-[13.5px] text-[var(--danger)]">
-          {runError}
-        </div>
-      )}
-
-      {runLog && (
-        <div className="ops-glass rounded-[12px] border-[var(--accent-border)] bg-[var(--accent-bg)] px-4 py-3 font-mono text-[13.5px] text-[var(--accent)] flex flex-wrap items-center justify-between gap-3">
-          <span>{runLog}</span>
-          {createdIncidentId ? (
-            <Link href={`/incidents/${createdIncidentId}`} className="ops-btn ops-btn-primary h-8 px-3 text-[12.5px]">
-              {t("scenarios.openIncident")}
-            </Link>
-          ) : !user ? (
-            <Link href="/login" className="ops-btn ops-btn-primary h-8 px-3 text-[12.5px]">
-              {t("shell.signIn")}
-            </Link>
-          ) : null}
-        </div>
-      )}
-
-      {/* Measured vs Assumed Summary */}
-      <div className="ops-glass rounded-[16px] border-l-[3px] border-l-[var(--accent)] px-5 py-3.5 flex items-center justify-between gap-4">
-        <p className="flex-1 min-w-[240px] text-[14px] text-[var(--text-muted)]">
-          <strong className="font-semibold text-[var(--text)]">Real data:</strong> last 5 minutes (30,000 requests).{" "}
-          <strong className="font-semibold text-[var(--text)]">Assumed:</strong> earlier 55 minutes had no errors.
-        </p>
-        <ProvenanceBadge kind="simulated" className="shrink-0" />
-      </div>
-
-      {/* Scenarios A-R Table */}
-      <div className="ops-table-wrap">
-        <table className="ops-table min-w-[880px]">
-          <colgroup>
-            <col className="w-[64px]" />
-            <col className="w-[180px]" />
-            <col className="w-[280px]" />
-            <col />
-            <col className="w-[120px]" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th className="px-4 whitespace-nowrap">{t("scenarios.col.case")}</th>
-              <th className="px-4 whitespace-nowrap">{t("scenarios.col.suite")}</th>
-              <th className="px-4 whitespace-nowrap">{t("scenarios.col.scenario")}</th>
-              <th className="px-4 whitespace-nowrap">{t("scenarios.col.expected")}</th>
-              <th className="px-4 text-right whitespace-nowrap">
-                {t("scenarios.col.action")}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {SCENARIOS_CATALOG.map((sc, idx) => {
-              const isNewGroup =
-                idx > 0 && sc.group !== SCENARIOS_CATALOG[idx - 1].group;
-              return (
-                <React.Fragment key={sc.code}>
-                  {isNewGroup && (
-                    <tr aria-hidden="true" className="hover:!bg-transparent">
-                      <td
-                        colSpan={5}
-                        className="!p-0 !h-2 border-y border-[var(--border)] bg-[var(--underlayer)]"
-                      />
-                    </tr>
-                  )}
-                  <tr
-                    className={cn(
-                      selectedCode === sc.code && "bg-[var(--accent-bg)]/40"
-                    )}
-                  >
-                    <td className="px-4 font-mono text-[14.5px] font-semibold text-[var(--text)] whitespace-nowrap">
-                      {sc.code}
-                    </td>
-                    <td className="px-4 text-[14px] text-[var(--text-muted)] whitespace-nowrap">
-                      {sc.group}
-                    </td>
-                    <td className="px-4 font-medium text-[var(--text)]">
-                      {sc.title}
-                    </td>
-                    <td className="px-4 text-[14px] text-[var(--text-muted)]">
-                      <span title={sc.focus} className="line-clamp-2">
-                        {sc.focus}
-                      </span>
-                    </td>
-                    <td className="px-4 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        disabled={runningCode === sc.code}
-                        onClick={() => handleRunScenario(sc.code)}
-                        className="ops-btn h-9 min-h-[36px] px-3 text-[13px]"
-                      >
-                        <Play className="h-3.5 w-3.5 text-[var(--accent)]" />
-                        {runningCode === sc.code ? "Running..." : t("scenarios.replay")}
-                      </button>
-                    </td>
-                  </tr>
-                </React.Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
   );
 }

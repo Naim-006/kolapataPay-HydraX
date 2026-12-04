@@ -17,11 +17,13 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from backend.adapters.persistence.orm import (
+    DomainEventRow,
     LoginAuditLogRow,
     RefreshTokenRow,
     RoleRow,
     UserRow,
 )
+from backend.adapters.persistence.store import PostgresAuditStore
 from backend.api.validation import error_response
 from backend.auth.dependencies import COOKIE_SPEC, AuthenticatedUser, get_current_user, get_db
 from backend.auth.rbac import PERMISSION_MATRIX, normalize_role
@@ -33,7 +35,7 @@ from backend.auth.security import (
     refresh_expiry,
     verify_password,
 )
-from backend.domain.models import Role
+from backend.domain.models import DomainEvent, Role
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -48,6 +50,11 @@ class SignupRequest(BaseModel):
     display_name: str = Field(min_length=2, max_length=128)
     password: str = Field(min_length=8, max_length=256)
     role: str | None = None
+    roles: list[str] | None = None
+
+
+class SwitchRoleRequest(BaseModel):
+    role: str = Field(min_length=2, max_length=64)
 
 
 class RefreshRequest(BaseModel):
@@ -94,6 +101,34 @@ def _clear_auth_cookies(response: JSONResponse) -> None:
     response.delete_cookie(COOKIE_SPEC.refresh_cookie_name, path="/")
 
 
+def _get_user_roles(session: Session, user_id: uuid.UUID, primary_role: Role) -> list[str]:
+    rows = session.scalars(
+        select(DomainEventRow)
+        .where(
+            DomainEventRow.stream_type == "user_roles",
+            DomainEventRow.stream_id == user_id,
+        )
+        .order_by(DomainEventRow.sequence_no.desc())
+        .limit(1)
+    ).all()
+    if rows and isinstance(rows[0].payload, dict):
+        raw_roles = rows[0].payload.get("roles")
+        if isinstance(raw_roles, list) and raw_roles:
+            normalized = []
+            for r in raw_roles:
+                try:
+                    val = normalize_role(str(r)).value
+                    if val not in normalized:
+                        normalized.append(val)
+                except ValueError:
+                    pass
+            if primary_role.value not in normalized:
+                normalized.insert(0, primary_role.value)
+            if normalized:
+                return normalized
+    return [primary_role.value]
+
+
 def _issue_session_response(
     *,
     session: Session,
@@ -137,6 +172,7 @@ def _issue_session_response(
             occurred_at=now,
         )
     )
+    assigned_roles = _get_user_roles(session, user.id, role_enum)
     session.commit()
 
     resp = JSONResponse(
@@ -147,6 +183,7 @@ def _issue_session_response(
                 "email": user.email,
                 "display_name": user.display_name,
                 "role": role_enum.value,
+                "roles": assigned_roles,
                 "permissions": perms,
             },
             "token_type": "bearer",
@@ -179,11 +216,20 @@ def signup(payload: SignupRequest, request: Request, session: Session = Depends(
     if existing is not None:
         return error_response(409, "EMAIL_ALREADY_REGISTERED", "An account with this email already exists.")
 
+    requested_roles = [r for r in (payload.roles or []) if r and r.strip()]
+    if not requested_roles:
+        requested_roles = [payload.role] if payload.role else [Role.SERVICE_OWNER.value]
+
+    normalized_roles: list[Role] = []
     try:
-        role_enum = normalize_role(payload.role) if payload.role else Role.SERVICE_OWNER
+        for r in requested_roles:
+            norm = normalize_role(r)
+            if norm not in normalized_roles:
+                normalized_roles.append(norm)
     except ValueError as exc:
         return error_response(422, "INVALID_ROLE", str(exc))
 
+    role_enum = normalized_roles[0]
     role_row = session.scalar(select(RoleRow).where(RoleRow.name == role_enum.value))
     if role_row is None:
         return error_response(503, "ROLES_NOT_SEEDED", "RBAC roles are not initialized yet.")
@@ -199,6 +245,20 @@ def signup(payload: SignupRequest, request: Request, session: Session = Depends(
     )
     session.add(user)
     session.flush()
+    store = PostgresAuditStore(request.app.state.session_factory)
+    store.append_event_in_session(
+        session,
+        DomainEvent(
+            stream_type="user_roles",
+            stream_id=user.id,
+            event_type="user_roles_assigned",
+            actor=email,
+            actor_role=role_enum.value,
+            payload={"roles": [r.value for r in normalized_roles]},
+            occurred_at=now,
+        ),
+        emit_outbox=False,
+    )
     return _issue_session_response(
         session=session,
         user=user,
@@ -420,14 +480,64 @@ def logout(request: Request, session: Session = Depends(get_db)) -> JSONResponse
 
 
 @router.get("/me")
-def me(user: AuthenticatedUser = Depends(get_current_user)) -> dict[str, Any]:
+def me(
+    user: AuthenticatedUser = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> dict[str, Any]:
     return {
         "id": str(user.user_id),
         "email": user.email,
         "display_name": user.display_name,
         "role": user.role.value,
+        "roles": _get_user_roles(session, user.user_id, user.role),
         "permissions": sorted(user.permissions),
     }
+
+
+@router.post("/switch-role")
+def switch_role(
+    payload: SwitchRoleRequest,
+    request: Request,
+    current: AuthenticatedUser = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> JSONResponse:
+    settings = request.app.state.settings
+    now = datetime.now(timezone.utc)
+    ip, ua = _client_meta(request)
+
+    try:
+        target_role = normalize_role(payload.role)
+    except ValueError as exc:
+        return error_response(422, "INVALID_ROLE", str(exc))
+
+    allowed_roles = _get_user_roles(session, current.user_id, current.role)
+    if target_role.value not in allowed_roles:
+        return error_response(
+            403,
+            "ROLE_NOT_ASSIGNED",
+            f"Role '{target_role.value}' is not assigned to this account.",
+        )
+
+    role_row = session.scalar(select(RoleRow).where(RoleRow.name == target_role.value))
+    user_row = session.get(UserRow, current.user_id)
+    if role_row is None or user_row is None:
+        return error_response(404, "NOT_FOUND", "User or role not found.")
+
+    user_row.role_id = role_row.id
+    user_row.updated_at = now
+    session.flush()
+    return _issue_session_response(
+        session=session,
+        user=user_row,
+        role_enum=target_role,
+        settings=settings,
+        now=now,
+        ip=ip,
+        ua=ua,
+        audit_event_type="role_switched",
+        audit_detail=f"Switched active role to {target_role.value}",
+        status_code=200,
+    )
 
 
 def _sign_oauth_state(role_name: str, secret: str) -> str:
