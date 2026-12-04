@@ -97,7 +97,7 @@ export const en = {
   // Incident Feed & Ingestion
   "scenarios.title": "Incident Feed & Self-Fix Trigger",
   "scenarios.subtitle":
-    "Ingest a live service alert or telemetry payload to trigger automated Gemini root-cause analysis, safety checks, and self-healing.",
+    "Report a service alert or paste logs to start AI root-cause analysis, safety checks, and automated fixes.",
   "scenarios.telemetryAdapter": "Telemetry Port Adapter",
   "scenarios.telemetryHelp": "Swaps MetricsQuery, LogQuery, TraceQuery ports via config.",
   "scenarios.reasoningAdapter": "Reasoning Port Adapter",
@@ -174,24 +174,24 @@ export const en = {
   "learning.title": "AI Accuracy & Post-Incident Reviews",
   "learning.subtitle":
     "How accurate AI root-cause findings have been, human corrections, and completed incident reviews.",
-  "learning.col.metric": "Calibration Metric",
-  "learning.col.value": "Measured Value",
+  "learning.col.metric": "Accuracy Metric",
+  "learning.col.value": "Score",
   "learning.col.sample": "Sample",
   "learning.col.definition": "Definition",
-  "learning.metric.precision": "Attribution Precision",
+  "learning.metric.precision": "Root-Cause Accuracy",
   "learning.metric.precisionDef":
-    "Proposed object/field/commit confirmed without operator override",
-  "learning.metric.abstention": "Correct-Abstention Rate",
+    "AI root-cause findings confirmed without needing manual edits",
+  "learning.metric.abstention": "Safe Uncertainty Rate",
   "learning.metric.abstentionDef":
-    "Declined to attribute (NEEDS_REVIEW) when evidence had gaps",
-  "learning.metric.evidence": "Evidence-Path Validity",
+    "Paused for human review when signals were incomplete",
+  "learning.metric.evidence": "Verified Evidence Rate",
   "learning.metric.evidenceDef":
-    "Cited metric/log/trace/change IDs resolved in store (0 hallucinated IDs)",
-  "learning.correctionsTitle": "Operator Corrections Reused in Later Decisions",
-  "learning.originalOutput": "Original Agent Output",
-  "learning.operatorCorrection": "Operator Correction",
+    "Every cited metric, log, trace, and change ID verified against real records",
+  "learning.correctionsTitle": "Human Corrections Reused in Later Decisions",
+  "learning.originalOutput": "Initial AI Finding",
+  "learning.operatorCorrection": "Human Correction",
   "learning.reusedIn": "Reused in:",
-  "learning.pirsTitle": "Generated Post-Incident Reviews (PIRs)",
+  "learning.pirsTitle": "Post-Incident Reports",
   "learning.budgetConsumed": "Budget consumed:",
 
   // Platform Health
@@ -209,12 +209,12 @@ export const en = {
   "health.restore": "Restore",
   "health.asyncWorker": "async worker",
   "health.breakersTitle": "Outbound Adapter Circuit Breakers",
-  "health.alertsTitle": "Platform 14B Alerts (R13)",
+  "health.alertsTitle": "Platform Health Alerts",
 
   // Settings & Policy
-  "settings.title": "Settings & Guardrail Policy",
+  "settings.title": "Safety & Policy Settings",
   "settings.subtitle":
-    "Configure autonomy defaults, human-recency window, agent step/tool budgets, and SLI exclusion rules.",
+    "Manage AI autonomy limits, recent-change protection, step budgets, and traffic exclusion rules.",
   "settings.exportJson": "Export Policy JSON",
   "settings.appearanceTitle": "Appearance & Language",
   "settings.theme": "Theme",
@@ -243,7 +243,7 @@ export const en = {
   "shell.signIn": "Sign In / Sign Up",
   "auth.title": "CHA-BAGAN OPS Operator Access",
   "auth.subtitle":
-    "Authenticate with Argon2id + HttpOnly JWT cookies to run live PostgreSQL scenarios, trigger Gemini AI investigations, and approve remediations.",
+    "Sign in to inspect live incidents, run AI root-cause analysis, and approve fixes.",
   "auth.tabSignIn": "Sign In",
   "auth.tabSignUp": "Create Account",
   "auth.email": "Work Email",

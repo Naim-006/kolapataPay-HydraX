@@ -20,7 +20,6 @@ import {
 } from "@/lib/api-client";
 import { SCENARIOS_CATALOG } from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
-import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 
 const TELEMETRY_LABELS: Record<"fixture" | "live_otel", string> = {
   fixture: "Sample Test Data (Saved Scenarios)",
@@ -320,7 +319,6 @@ export default function ScenarioRunnerPage() {
         <div>
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="page-title">{t("scenarios.title")}</h1>
-            <ProvenanceBadge kind={dataMode === "fixture" ? "fixture data" : "measured"} />
           </div>
           <p className="mt-1.5 text-[14px] text-[var(--text-muted)]">
             {t("scenarios.subtitle")}

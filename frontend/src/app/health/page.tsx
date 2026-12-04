@@ -10,7 +10,6 @@ import {
   getReadyzRequest,
 } from "@/lib/api-client";
 import { StatusBadge } from "@/components/shared/status-badge";
-import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 
 export default function PlatformHealthPage() {
   const { user } = useOps();
@@ -67,7 +66,6 @@ export default function PlatformHealthPage() {
         <div>
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="page-title">{t("health.title")}</h1>
-            <ProvenanceBadge kind={liveHealth ? "measured" : PLATFORM_HEALTH_FIXTURE.provenance} />
           </div>
           <p className="mt-1.5 text-[14px] text-[var(--text-muted)]">
             {liveHealth
@@ -89,9 +87,6 @@ export default function PlatformHealthPage() {
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="section-title">Backend status</h2>
-          <span className="text-[12px] font-mono text-[var(--text-muted)]">
-            Auto-refreshes every 5s
-          </span>
         </div>
         <div className="ops-table-wrap">
           <table className="ops-table min-w-[760px]">

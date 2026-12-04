@@ -15,7 +15,6 @@ import { useOps } from "@/lib/ops-context";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { BSTTime } from "@/components/shared/bst-time";
-import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { TinyTeaSprig } from "@/components/shell/tea-backdrop";
 import { IntroPage } from "@/components/landing/intro-page";
@@ -48,9 +47,6 @@ export default function OverviewPage() {
     return true;
   });
 
-  const provenanceSet = Array.from(new Set(services.map((s) => s.provenance)));
-  const pageProvenance = provenanceSet.length === 1 ? provenanceSet[0] : "measured";
-  const showProvenanceCol = provenanceSet.length > 1;
   const openCount = incidents.filter((i) => i.status !== "RESOLVED").length;
   const edgeServices = services.filter((s) => s.onEdgePath);
   const healthyEdgeCount = edgeServices.filter((s) => !s.firingTier && (s.sli ?? 1) >= s.objective).length;
@@ -62,10 +58,6 @@ export default function OverviewPage() {
         <div>
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="page-title">{t("overview.title")}</h1>
-            <ProvenanceBadge kind="measured" />
-            <span className="ops-chip ops-chip-ok text-[11.5px] font-mono">
-              Live Sync (5s)
-            </span>
           </div>
           <p className="mt-1.5 text-[14px] text-[var(--text-muted)]">
             {t("overview.subtitle")}
@@ -73,11 +65,6 @@ export default function OverviewPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {lastSyncedAt && (
-            <span className="text-[12px] font-mono text-[var(--text-muted)]">
-              Synced <BSTTime iso={lastSyncedAt} />
-            </span>
-          )}
           <button
             type="button"
             disabled={refreshing}
@@ -404,7 +391,6 @@ export default function OverviewPage() {
                   <col className="w-[110px]" />
                   <col className="w-[180px]" />
                   <col className="w-[160px]" />
-                  {showProvenanceCol && <col className="w-[130px]" />}
                 </colgroup>
                 <thead>
                   <tr>
@@ -441,11 +427,6 @@ export default function OverviewPage() {
                     >
                       {t("overview.col.burn")}
                     </th>
-                    {showProvenanceCol && (
-                      <th className="px-4 text-right whitespace-nowrap">
-                        {t("overview.col.provenance")}
-                      </th>
-                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -576,24 +557,13 @@ export default function OverviewPage() {
                               <span className="text-[var(--text-faint)]">—</span>
                             )}
                           </td>
-                          {showProvenanceCol && (
-                            <td className="px-4 text-right whitespace-nowrap">
-                              {svc.provenance !== pageProvenance ? (
-                                <ProvenanceBadge kind={svc.provenance} />
-                              ) : (
-                                <span className="text-[12.5px] text-[var(--text-muted)]">
-                                  {svc.provenance}
-                                </span>
-                              )}
-                            </td>
-                          )}
                         </tr>
 
                         {/* Expanded Exclusions Breakdown */}
                         {isExpanded && hasExclusions && (
                           <tr className="ops-exclusion-row bg-[var(--glass-strong)] hover:!bg-[var(--glass-strong)]">
                             <td
-                              colSpan={showProvenanceCol ? 9 : 8}
+                              colSpan={8}
                               className="p-0 h-auto border-l-[3px] border-l-[var(--accent)]"
                             >
                               <div className="px-6 py-4 space-y-3">

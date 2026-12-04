@@ -6,7 +6,6 @@ import { useI18n } from "@/i18n";
 import { useOps } from "@/lib/ops-context";
 import { getCalibrationRequest, listCorrectionsRequest, listPirsRequest } from "@/lib/api-client";
 import { BSTTime } from "@/components/shared/bst-time";
-import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 
 export default function LearningPage() {
   const { user } = useOps();
@@ -86,7 +85,6 @@ export default function LearningPage() {
         <div>
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="page-title">{t("learning.title")}</h1>
-            <ProvenanceBadge kind={liveCal ? "measured" : m.provenance} />
           </div>
           <p className="mt-1.5 text-[14px] text-[var(--text-muted)]">
             {t("learning.subtitle")}

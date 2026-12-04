@@ -37,7 +37,6 @@ import type { I18nKey } from "@/i18n/en";
 import type { AutonomyLevel, Incident } from "@/lib/schemas";
 import { cn } from "@/lib/utils";
 import { BSTTime } from "@/components/shared/bst-time";
-import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { EmptyState, NeedsReviewCallout } from "@/components/shared/state-views";
 import { IncidentVisuals } from "@/components/incidents/incident-visuals";
@@ -498,7 +497,6 @@ export default function IncidentWorkspacePage() {
               <FileText className="h-4 w-4" />
               {t("inc.generatePir")}
             </button>
-            <ProvenanceBadge kind={incident.provenance} />
           </div>
         </div>
 
@@ -794,7 +792,6 @@ export default function IncidentWorkspacePage() {
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3.5">
                   <div className="flex items-center gap-2.5">
                     <h2 className="card-title">{t("inc.attr.title")}</h2>
-                    <ProvenanceBadge kind={incident.attribution.provenance} />
                   </div>
                   <button
                     type="button"
@@ -1088,7 +1085,6 @@ export default function IncidentWorkspacePage() {
                             {act.idempotencyClass}
                           </span>
                           <StatusBadge status={act.executionState} />
-                          <ProvenanceBadge kind={act.provenance} />
                         </div>
 
                         <h3 className="card-title">{act.title}</h3>

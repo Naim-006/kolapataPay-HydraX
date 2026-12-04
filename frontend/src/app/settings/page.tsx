@@ -8,7 +8,6 @@ import { useI18n, type Language } from "@/i18n";
 import { ApiError, updateAutonomyRequest, updateBudgetsRequest } from "@/lib/api-client";
 import type { AutonomyLevel } from "@/lib/schemas";
 import { cn } from "@/lib/utils";
-import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 
 const AUTONOMY_LABELS: Record<AutonomyLevel, string> = {
   L0: "L0 – Watch only",
@@ -102,7 +101,6 @@ export default function SettingsPolicyPage() {
         <div>
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="page-title">{t("settings.title")}</h1>
-            <ProvenanceBadge kind="implemented" />
           </div>
           <p className="mt-1.5 text-[14px] text-[var(--text-muted)]">
             {t("settings.subtitle")}
