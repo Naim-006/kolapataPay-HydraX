@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useSyncExternalStore } from "react";
 import { en, type I18nKey } from "./en";
 import { bn } from "./bn";
 
@@ -14,29 +14,49 @@ interface I18nContextValue {
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
+const LANG_EVENT = "ops-lang-change";
+
+function subscribeLang(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener(LANG_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(LANG_EVENT, callback);
+  };
+}
+
+function getLangSnapshot(): Language {
+  const stored = window.localStorage.getItem("lang");
+  return stored === "bn" ? "bn" : "en";
+}
+
+function getLangServerSnapshot(): Language {
+  return "en";
+}
+
 function applyLangToDocument(lang: Language) {
   if (typeof document === "undefined") return;
   document.documentElement.setAttribute("lang", lang);
 }
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLangState] = useState<Language>(() => {
-    if (typeof window === "undefined") return "en";
-    const stored = window.localStorage.getItem("lang");
-    return stored === "bn" ? "bn" : "en";
-  });
+  const lang = useSyncExternalStore(
+    subscribeLang,
+    getLangSnapshot,
+    getLangServerSnapshot
+  );
 
   useEffect(() => {
     applyLangToDocument(lang);
   }, [lang]);
 
   const setLang = (next: Language) => {
-    setLangState(next);
     try {
       window.localStorage.setItem("lang", next);
     } catch {
       // ignore storage errors
     }
+    window.dispatchEvent(new Event(LANG_EVENT));
     applyLangToDocument(next);
   };
 
