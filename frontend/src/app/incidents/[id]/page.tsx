@@ -111,7 +111,7 @@ export default function IncidentWorkspacePage() {
     return (
       <EmptyState
         title={`Incident ${params.id} not found`}
-        description="The requested incident identifier does not exist in the current store. Unknown identifiers are never silently substituted."
+        description="This incident doesn't exist. Check the ID or go back to Overview."
         actionLabel={t("inc.notFoundAction")}
         onAction={() => router.push("/")}
       />
@@ -175,7 +175,7 @@ export default function IncidentWorkspacePage() {
 
   const handleRunAgent = async (mode: "llm" | "rules" | "fault" = "llm") => {
     if (!user || !isUuid) {
-      setActionFeedback("Sign in and select a live PostgreSQL incident from Scenario Runner to execute the Gemini agent.");
+      setActionFeedback("Sign in and open a live incident from Test Scenarios to run the AI check.");
       return;
     }
     setBusyOp(true);
@@ -184,7 +184,7 @@ export default function IncidentWorkspacePage() {
       await syncLiveIncident();
       setActiveTab(incident.plan.length > 0 ? "plan" : "attribution");
       setActionFeedback(
-        `Gemini AI completed (${String(res.total_steps ?? 0)} steps via ${String(res.adapter_name || mode)}). Next: review root cause below or approve the recovery plan.`
+        `AI check finished (${String(res.total_steps ?? 0)} steps). Review the main cause or approve the fix below.`
       );
     } catch (err) {
       if (err instanceof ApiError) setActionFeedback(`${err.code}: ${err.message}`);
@@ -206,7 +206,7 @@ export default function IncidentWorkspacePage() {
         idempotency_key: `idem-${incident.id.slice(0, 8)}-${Date.now()}`,
       });
       await syncLiveIncident();
-      setActionFeedback("Recovery plan proposed and saved to PostgreSQL. Review & approve below.");
+      setActionFeedback("Fix plan saved. Review and approve below.");
     } catch (err) {
       if (err instanceof ApiError) setActionFeedback(`${err.status} ${err.code}: ${err.message}`);
     } finally {
@@ -599,23 +599,23 @@ export default function IncidentWorkspacePage() {
               { num: 5, label: "Closed", done: isClosed },
             ];
 
-            let nextTitle = "Run Gemini AI Investigation";
+            let nextTitle = "Run AI check";
             let nextDesc =
-              "Let the bounded Gemini agent inspect metrics, logs, and recent changes to verify root cause.";
+              "Let the AI inspect metrics, logs, and recent changes to find the main cause.";
             let nextActionLabel: string | null = t("inc.runGemini");
             let onNextAction: (() => void) | null = () => handleRunAgent("llm");
 
             if (incident.status === "ESCALATED") {
-              nextTitle = "Escalated by Safety Gate";
+              nextTitle = "Blocked by safety rules";
               nextDesc =
-                "Automated remediation was blocked by safety policy (e.g., recent human change, self-heal conflict, or missing prior fix). Review Attribution & Audit tabs or supply operator input.";
-              nextActionLabel = "View Recovery Plan";
+                "Automatic fix was blocked by a safety check (such as a recent change by a person). Check the Main cause and Activity log tabs.";
+              nextActionLabel = "View fix plan";
               onNextAction = () => setActiveTab("plan");
             } else if (incident.status === "NEEDS_REVIEW") {
-              nextTitle = "Human Clarification Needed";
+              nextTitle = "Needs human check";
               nextDesc =
                 incident.needsReviewReason ||
-                "Evidence is incomplete or attribution was declined. Supply operator input on the Attribution tab.";
+                "Evidence is incomplete. Enter the main cause manually on the Main cause tab.";
               nextActionLabel = t("state.supplyOperatorInput");
               onNextAction = () => setActiveTab("attribution");
             } else if (
@@ -623,38 +623,38 @@ export default function IncidentWorkspacePage() {
               firstAction &&
               firstAction.approvalState === "pending"
             ) {
-              nextTitle = "Step 3: Review & Approve Safe Fix";
-              nextDesc = `Proposed action: ${firstAction.title}. All 8 safety guards passed; human approval is required before execution.`;
+              nextTitle = "Step 3: Review and approve fix";
+              nextDesc = `Suggested fix: ${firstAction.title}. All 8 safety checks passed; your approval is needed before applying it.`;
               nextActionLabel = t("inc.plan.approveExecute");
               onNextAction = () => handleApproveAction(firstAction.id);
             } else if (incident.trajectory.length === 0 && !isApprovedOrBeyond) {
-              nextTitle = "Step 2: Run Gemini AI Investigation";
+              nextTitle = "Step 2: Run AI check";
               nextDesc =
-                "Click Run Gemini AI to execute the multi-step SRE investigation and see its reasoning in Agent Trajectory.";
+                "Click Run AI check to let the AI investigate and show each step in AI steps.";
               nextActionLabel = t("inc.runGemini");
               onNextAction = () => handleRunAgent("llm");
             } else if (
               incident.status === "VERIFYING" &&
               !incident.verification.symptomResolved
             ) {
-              nextTitle = "Step 4: Verify Service Recovery";
+              nextTitle = "Step 4: Verify service recovery";
               nextDesc =
-                "The fix has been applied. Confirm that user-visible error rates dropped over the 180s hold window.";
+                "The fix has been applied. Confirm that customer error rates dropped over the 180s hold window.";
               nextActionLabel = t("inc.verif.simRecovery");
               onNextAction = () => handleSimulateSymptomRecovered();
             } else if (
               incident.status === "VERIFYING" &&
               incident.verification.symptomResolved
             ) {
-              nextTitle = "Step 5: Close Incident";
+              nextTitle = "Step 5: Close problem";
               nextDesc =
-                "Two-part verification (cause removed + symptom resolved) passed! You can now safely close this incident.";
+                "Both checks (fix applied + service recovered) passed. You can now close this problem.";
               nextActionLabel = t("inc.verif.closeGate");
               onNextAction = () => handleCloseIncident();
             } else if (isClosed) {
-              nextTitle = "Incident Resolved — Generate Report";
+              nextTitle = "Problem resolved — create review";
               nextDesc =
-                "This incident is closed. Generate a Post-Incident Review (PIR) to capture timeline, root cause, and lessons learned.";
+                "This problem is closed. Create an incident review to save the timeline, main cause, and lessons learned.";
               nextActionLabel = t("inc.generatePir");
               onNextAction = () => handleGeneratePir();
             }
@@ -1033,27 +1033,27 @@ export default function IncidentWorkspacePage() {
               {incident.plan.length === 0 ? (
                 <div className="ops-card space-y-4">
                   <div>
-                    <h3 className="card-title">Propose Recovery Plan</h3>
+                    <h3 className="card-title">Suggest a fix</h3>
                     <p className="text-[13.5px] text-[var(--text-muted)] mt-0.5">
-                      No automated plan was generated yet. Propose a remediation action in PostgreSQL to proceed to Human Approval.
+                      No fix has been suggested yet. Propose one below to send it for approval.
                     </p>
                   </div>
                   <form onSubmit={handleCreatePlan} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                     <label className="block space-y-1">
-                      <span className="micro-label">Action Type</span>
+                      <span className="micro-label">Fix type</span>
                       <select
                         value={newPlanActionType}
                         onChange={(e) => setNewPlanActionType(e.target.value)}
                         className="w-full h-9 px-3 text-[13.5px]"
                       >
-                        <option value="roll_back">roll_back (GitOps Revert)</option>
-                        <option value="circuit_break_single_route">circuit_break_single_route</option>
-                        <option value="load_shed">load_shed (Rate Limit)</option>
-                        <option value="refresh">refresh (Config Sync)</option>
+                        <option value="roll_back">Undo recent change (roll_back)</option>
+                        <option value="circuit_break_single_route">Isolate failing route (circuit_break_single_route)</option>
+                        <option value="load_shed">Limit excess requests (load_shed)</option>
+                        <option value="refresh">Reload settings (refresh)</option>
                       </select>
                     </label>
                     <label className="block space-y-1">
-                      <span className="micro-label">Target Service / Resource</span>
+                      <span className="micro-label">Affected service</span>
                       <input
                         type="text"
                         required
@@ -1067,7 +1067,7 @@ export default function IncidentWorkspacePage() {
                       disabled={busyOp}
                       className="ops-btn ops-btn-primary h-9 justify-center text-[13.5px]"
                     >
-                      Propose Plan in PostgreSQL
+                      Suggest fix
                     </button>
                   </form>
                 </div>
@@ -1226,8 +1226,8 @@ export default function IncidentWorkspacePage() {
                   className="ops-btn"
                 >
                   {incident.verification.symptomResolved
-                    ? "Recovery Verified"
-                    : "Verify Recovery (PostgreSQL)"}
+                    ? "Recovery verified"
+                    : "Verify recovery"}
                 </button>
 
                 <button
@@ -1241,7 +1241,7 @@ export default function IncidentWorkspacePage() {
                   className="ops-btn ops-btn-primary"
                 >
                   <Lock className="h-4 w-4" />
-                  {incident.status === "RESOLVED" ? "Incident Closed" : t("inc.verif.closeGate")}
+                  {incident.status === "RESOLVED" ? "Problem closed" : t("inc.verif.closeGate")}
                 </button>
               </div>
             </div>

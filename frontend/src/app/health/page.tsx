@@ -71,15 +71,15 @@ export default function PlatformHealthPage() {
           </div>
           <p className="mt-1.5 text-[14px] text-[var(--text-muted)]">
             {liveHealth
-              ? `Live backend ${String(liveHealth.instance_id || "api-local")} (${String(
-                  liveReady?.status || "ok"
-                )}) · PostgreSQL=${
+              ? `Backend running (${String(liveHealth.instance_id || "api-local")}) · Database ${
                   (liveHealth.postgresql as Record<string, unknown> | undefined)?.ok
                     ? "connected"
                     : "error"
-                } · reasoning=${String(
-                  (liveHealth.adapters as Record<string, unknown> | undefined)?.reasoning || "llm"
-                )} · outbox_pending=${String(liveHealth.outbox_pending ?? 0)}`
+                } · AI engine ${
+                  (liveHealth.adapters as Record<string, unknown> | undefined)?.reasoning
+                    ? "active"
+                    : "off"
+                } · ${String(liveHealth.outbox_pending ?? 0)} messages waiting`
               : t("health.subtitle")}
           </p>
         </div>
@@ -88,7 +88,7 @@ export default function PlatformHealthPage() {
       {/* Live API & PostgreSQL Components (No Fake Toggle) */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="section-title">Live Backend &amp; Worker Status</h2>
+          <h2 className="section-title">Backend status</h2>
           <span className="text-[12px] font-mono text-[var(--text-muted)]">
             Auto-refreshes every 5s
           </span>
@@ -99,39 +99,39 @@ export default function PlatformHealthPage() {
               <tr>
                 <th className="px-4 whitespace-nowrap">Component</th>
                 <th className="px-4 whitespace-nowrap">Status</th>
-                <th className="px-4 whitespace-nowrap">Adapter / Detail</th>
+                <th className="px-4 whitespace-nowrap">Details</th>
                 <th className="px-4 text-right whitespace-nowrap">Database / Queue</th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <td className="px-4 font-semibold text-[var(--text)] whitespace-nowrap">
-                  {liveHealth ? String(liveHealth.instance_id || "api-local") : "FastAPI Control Plane"}
+                  {liveHealth ? String(liveHealth.instance_id || "api-local") : "Backend server"}
                 </td>
                 <td className="px-4 whitespace-nowrap">
                   <StatusBadge status={liveReady?.status === "ready" ? "healthy" : "degraded"} />
                 </td>
                 <td className="px-4 text-[13.5px] font-mono text-[var(--text-muted)] whitespace-nowrap">
-                  reasoning={String((liveHealth?.adapters as Record<string, unknown> | undefined)?.reasoning ?? "—")} · telemetry={String((liveHealth?.adapters as Record<string, unknown> | undefined)?.telemetry ?? "—")}
+                  AI={String((liveHealth?.adapters as Record<string, unknown> | undefined)?.reasoning ?? "—")} · data={String((liveHealth?.adapters as Record<string, unknown> | undefined)?.telemetry ?? "—")}
                 </td>
                 <td className="px-4 text-right text-[13.5px] text-[var(--text-muted)] whitespace-nowrap">
                   {(liveHealth?.postgresql as Record<string, unknown> | undefined)?.ok
-                    ? "PostgreSQL connected"
-                    : "Checking PostgreSQL..."}
+                    ? "Database connected"
+                    : "Checking database..."}
                 </td>
               </tr>
               <tr>
                 <td className="px-4 font-semibold text-[var(--text)] whitespace-nowrap">
-                  outbox-worker
+                  Background worker
                 </td>
                 <td className="px-4 whitespace-nowrap">
                   <StatusBadge status={liveHealth ? "healthy" : "degraded"} />
                 </td>
                 <td className="px-4 text-[13.5px] text-[var(--text-muted)] whitespace-nowrap">
-                  PostgreSQL SKIP LOCKED dispatcher
+                  Processes waiting messages queue
                 </td>
                 <td className="px-4 text-right text-[13.5px] font-mono text-[var(--text-muted)] whitespace-nowrap">
-                  outbox pending: {liveHealth ? String(liveHealth.outbox_pending ?? 0) : "—"}
+                  {liveHealth ? `${String(liveHealth.outbox_pending ?? 0)} messages waiting` : "—"}
                 </td>
               </tr>
             </tbody>
@@ -154,7 +154,7 @@ export default function PlatformHealthPage() {
                 </span>
                 <div className="flex items-center gap-3 shrink-0">
                   <span className="text-[13px] text-[var(--text-muted)] tabular-nums">
-                    failures: {b.failures}
+                    {b.failures} failures
                   </span>
                   <StatusBadge status={b.state} />
                 </div>

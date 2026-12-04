@@ -36,6 +36,12 @@ function resolveTone(status: string): StatusTone {
   }
 }
 
+const DISPLAY_LABELS: Record<string, string> = {
+  CLOSED: "OK",
+  OPEN: "Stopped",
+  internal: "background",
+};
+
 export function StatusBadge({
   status,
   variant = "chip",
@@ -46,6 +52,7 @@ export function StatusBadge({
   className?: string;
 }) {
   const tone = resolveTone(status);
+  const label = DISPLAY_LABELS[status] ?? status;
 
   if (variant === "dot") {
     const dotColor: Record<StatusTone, string> = {
@@ -75,7 +82,7 @@ export function StatusBadge({
           aria-hidden="true"
           className={cn("h-2 w-2 rounded-full shrink-0", dotColor[tone])}
         />
-        <span>{status}</span>
+        <span>{label}</span>
       </span>
     );
   }
@@ -92,7 +99,7 @@ export function StatusBadge({
       data-status={status}
       className={cn("ops-chip font-mono tracking-tight", toneClasses[tone], className)}
     >
-      {status}
+      {label}
     </span>
   );
 }

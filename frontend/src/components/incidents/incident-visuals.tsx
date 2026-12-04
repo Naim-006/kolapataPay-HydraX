@@ -32,15 +32,15 @@ export function IncidentVisuals({ incident }: { incident: Incident }) {
   const budgetUsedPct = Number((incident.budgetConsumedPct ?? 0).toFixed(1));
 
   const impactData = [
-    { name: "Customer Error %", value: userErrPct, color: "#E08B82" },
-    { name: "Internal Retry %", value: internalErrPct, color: "#D2AE66" },
-    { name: "Budget Used %", value: budgetUsedPct, color: "#86B97E" },
+    { name: "Customer error %", value: userErrPct, color: "#E08B82" },
+    { name: "Automatic retry %", value: internalErrPct, color: "#D2AE66" },
+    { name: "Allowed errors used %", value: budgetUsedPct, color: "#86B97E" },
   ];
 
   const firstAction = incident.plan[0];
   const rootCauseText =
     incident.attribution.status === "declined"
-    ? "AI could not confirm a single root cause from available signals. Human review is needed."
+    ? "AI could not confirm a main cause from available signals. Human review is needed."
     : incident.attribution.narrative ||
       `${incident.attribution.objectName || incident.service} (${incident.attribution.field || "config"})`;
 
@@ -51,12 +51,12 @@ export function IncidentVisuals({ incident }: { incident: Incident }) {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
           <div className="flex items-center gap-2">
             <Bot className="h-4.5 w-4.5 text-[var(--accent)]" />
-            <h2 className="card-title">AI Investigation Report</h2>
+            <h2 className="card-title">AI investigation summary</h2>
           </div>
           <span className="text-[12px] font-mono text-[var(--text-muted)]">
             {incident.trajectory.length > 0
               ? `${incident.trajectory.length} AI steps recorded`
-              : "Telemetry correlated"}
+              : "Signals checked"}
           </span>
         </div>
 
@@ -64,7 +64,7 @@ export function IncidentVisuals({ incident }: { incident: Incident }) {
           <div className="rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] p-3.5 space-y-1">
             <div className="flex items-center gap-1.5 micro-label text-[var(--accent)]">
               <Activity className="h-3.5 w-3.5" />
-              What Happened
+              What happened
             </div>
             <p className="text-[var(--text)] leading-snug">{incident.severityReason}</p>
           </div>
@@ -72,17 +72,17 @@ export function IncidentVisuals({ incident }: { incident: Incident }) {
           <div className="rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] p-3.5 space-y-1">
             <div className="flex items-center gap-1.5 micro-label text-[var(--accent)]">
               <FileSearch className="h-3.5 w-3.5" />
-              Signals Analyzed
+              Signals checked
             </div>
             <p className="text-[var(--text)] leading-snug">
-              {metricCount} metrics, {logCount} logs, {traceCount} traces, and {changeCount} config/code changes inspected.
+              {metricCount} metrics, {logCount} logs, {traceCount} traces, and {changeCount} recent changes checked.
             </p>
           </div>
 
           <div className="rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] p-3.5 space-y-1">
             <div className="flex items-center gap-1.5 micro-label text-[var(--accent)]">
               <ShieldCheck className="h-3.5 w-3.5" />
-              Probable Root Cause
+              Main cause
             </div>
             <p className="text-[var(--text)] leading-snug line-clamp-3">{rootCauseText}</p>
           </div>
@@ -90,12 +90,12 @@ export function IncidentVisuals({ incident }: { incident: Incident }) {
           <div className="rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] p-3.5 space-y-1">
             <div className="flex items-center gap-1.5 micro-label text-[var(--accent)]">
               <Wrench className="h-3.5 w-3.5" />
-              Recommended Fix
+              Suggested fix
             </div>
             <p className="text-[var(--text)] leading-snug">
               {firstAction
                 ? `${firstAction.title} (${firstAction.approvalState})`
-                : "No fix proposed yet — open Recommended Fix to create one."}
+                : "No fix suggested yet — open Fix plan to add one."}
             </p>
           </div>
         </div>
@@ -140,10 +140,10 @@ export function IncidentVisuals({ incident }: { incident: Incident }) {
         <div className="ops-card p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-[14.5px] font-semibold text-[var(--text)]">
-              Error Impact &amp; Budget Usage (%)
+              Error impact &amp; allowed errors used (%)
             </h3>
             <span className="text-[12px] font-mono text-[var(--text-muted)]">
-              SLO target: 99.9%
+              Reliability target: 99.9%
             </span>
           </div>
           <div className="h-[190px] w-full">
@@ -175,7 +175,7 @@ export function IncidentVisuals({ incident }: { incident: Incident }) {
 
       {/* Trace Request Flow Strip */}
       <div className="ops-card px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-        <span className="micro-label">Trace Request Flow</span>
+        <span className="micro-label">Request path</span>
         <div className="flex flex-wrap items-center gap-2 font-mono text-[12.5px]">
           <span className="ops-chip ops-chip-neutral">gateway-edge</span>
           <ArrowRight className="h-3.5 w-3.5 text-[var(--text-muted)]" />

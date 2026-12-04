@@ -187,6 +187,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {!confirmKill ? (
               <button
                 type="button"
+                title="Stops all AI actions immediately"
                 onClick={async () => {
                   setKillError(null);
                   if (killSwitchActive) {

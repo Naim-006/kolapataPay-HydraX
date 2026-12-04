@@ -1,6 +1,7 @@
 "use client";
 
 import type { EvidenceKind } from "@/lib/schemas";
+import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 export function ProvenanceBadge({
@@ -10,6 +11,7 @@ export function ProvenanceBadge({
   kind: EvidenceKind;
   className?: string;
 }) {
+  const { t } = useI18n();
   const styles: Record<EvidenceKind, string> = {
     implemented: "ops-chip-ok",
     measured: "ops-chip-accent",
@@ -19,5 +21,11 @@ export function ProvenanceBadge({
     "fixture data": "ops-chip-neutral",
   };
 
-  return <span className={cn("ops-chip", styles[kind], className)}>{kind}</span>;
+  const labelKey = `prov.${kind}` as const;
+
+  return (
+    <span className={cn("ops-chip", styles[kind], className)}>
+      {t(labelKey)}
+    </span>
+  );
 }

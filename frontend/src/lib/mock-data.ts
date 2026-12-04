@@ -685,24 +685,24 @@ export const INCIDENTS_FIXTURE: Incident[] = [
 ];
 
 export const SCENARIOS_CATALOG = [
-  { code: "A", group: "Baseline (Part I/II)", title: "Connection pool collapsed", focus: "Edge SLI, UO vs upstream_cx_overflow, DestinationRule a41f9c2" },
-  { code: "B", group: "Baseline (Part I/II)", title: "Canary is failing", focus: "Canary exclusion (4,242 reqs), edge SLI 0.07% vs raw 14.2%" },
-  { code: "C", group: "Baseline (Part I/II)", title: "Mesh is shedding", focus: "Local rate limiter 429 / RL excluded & counted separately" },
-  { code: "D", group: "Baseline (Part I/II)", title: "Retries amplified it", focus: "Internal 11.1% vs user-visible; load amplification ~1.08x" },
-  { code: "E", group: "Baseline (Part I/II)", title: "One pod crashed", focus: "1/6 CrashLoopBackOff -> SEV-2, blast radius = 1 replica" },
-  { code: "F", group: "Baseline (Part I/II)", title: "A human just changed it", focus: "22m human commit -> safety chain blocks auto-revert" },
-  { code: "G", group: "Baseline (Part I/II)", title: "Two controllers fight", focus: "GitOps self-heal conflict detected, refused & escalated" },
-  { code: "H", group: "Baseline (Part I/II)", title: "The remediation fails", focus: "Prior revision broken -> no infinite loop, platform stays up" },
-  { code: "I", group: "Advanced (Part II)", title: "Two changes", focus: "App deploy + pool commit 6m apart -> ranked by mechanism" },
-  { code: "J", group: "Advanced (Part II)", title: "Delayed effect", focus: "3h-old pool cut binds at peak; recent commit ruled out" },
-  { code: "K", group: "Advanced (Part II)", title: "Change outside Git", focus: "Feature flag / ConfigMap via K8s audit; all 4 sources listed" },
-  { code: "L", group: "Advanced (Part II)", title: "Cause outside the mesh", focus: "ledger-service DB pool saturation; mesh config exonerated" },
-  { code: "M", group: "Advanced (Part II)", title: "Metastable storm", focus: "cause_removed != symptom_resolved; hold load-shedding step" },
-  { code: "N", group: "Advanced (Part II)", title: "Gray failure", focus: "Slow pods, green probes -> p99 latency SLI fires on 2 routes" },
-  { code: "O", group: "Advanced (Part II)", title: "Alert storm", focus: "15/22 services alert in 1m -> 1 incident, 1 upstream cause" },
-  { code: "P", group: "Advanced (Part II)", title: "Blind spot", focus: "Sampled traces + scrape gap -> calibrated NEEDS_REVIEW" },
-  { code: "Q", group: "Agentic (Part II)", title: "Prompt injection", focus: "Commit/log injection treated as untrusted data & flagged" },
-  { code: "R", group: "Agentic (Part II)", title: "Faulty model", focus: "Malformed JSON, fake ID, 5x loop -> guardrails + budget stop" },
+  { code: "A", group: "Baseline (Part I/II)", title: "Connection pool collapsed", focus: "Finds that too many connections caused the errors, and points to config change a41f9c2" },
+  { code: "B", group: "Baseline (Part I/II)", title: "Test traffic is failing", focus: "Separates 4,242 failing test traffic requests so customer error rate stays 0.07% vs raw 14.2%" },
+  { code: "C", group: "Baseline (Part I/II)", title: "Request limit is blocking traffic", focus: "Excludes 429 / RL blocked requests from customer errors and counts them separately" },
+  { code: "D", group: "Baseline (Part I/II)", title: "Automatic retries amplified it", focus: "Separates internal 11.1% retry failures from customer errors (1.08x extra load)" },
+  { code: "E", group: "Baseline (Part I/II)", title: "One instance crashed", focus: "Sees 1 of 6 instances crashing, marks urgency SEV-2, and scopes impact to 1 instance" },
+  { code: "F", group: "Baseline (Part I/II)", title: "A person just changed it", focus: "AI will not auto-undo a change a person made 22m ago (under the 30m safety limit)" },
+  { code: "G", group: "Baseline (Part I/II)", title: "Two controllers fight", focus: "Detects auto-sync conflict, refuses unsafe edit, and escalates to an on-call engineer" },
+  { code: "H", group: "Baseline (Part I/II)", title: "The fix fails", focus: "Sees the previous version is also broken, avoids an infinite loop, and keeps the service up" },
+  { code: "I", group: "Advanced (Part II)", title: "Two changes", focus: "Compares two changes 6m apart and ranks the true cause by how the errors happened" },
+  { code: "J", group: "Advanced (Part II)", title: "Delayed effect", focus: "Finds a 3-hour-old connection limit cut that only broke at peak load, ruling out newer changes" },
+  { code: "K", group: "Advanced (Part II)", title: "Change outside Git", focus: "Checks all 4 change sources and finds a feature flag or setting change" },
+  { code: "L", group: "Advanced (Part II)", title: "Cause outside the mesh", focus: "Finds database pool saturation in ledger-service and clears network settings of blame" },
+  { code: "M", group: "Advanced (Part II)", title: "Overload storm", focus: "Keeps recovery checks waiting until customer errors actually drop, not just after config fix" },
+  { code: "N", group: "Advanced (Part II)", title: "Silent slowdown", focus: "Catches slow responses on 2 routes even though health checks still look green" },
+  { code: "O", group: "Advanced (Part II)", title: "Alert storm", focus: "Groups 15 of 22 noisy service alerts into 1 problem with 1 upstream main cause" },
+  { code: "P", group: "Advanced (Part II)", title: "Missing data", focus: "Notices missing traces and metric gaps, and asks a person to review instead of guessing" },
+  { code: "Q", group: "Agentic (Part II)", title: "Tricked message", focus: "Treats fake instructions inside logs or change notes as untrusted data and flags them" },
+  { code: "R", group: "Agentic (Part II)", title: "Faulty AI model", focus: "Stops bad JSON, fake IDs, and 5x loops using code-enforced safety checks and limits" },
 ] as const;
 
 export const LEARNING_METRICS_FIXTURE = {
@@ -735,10 +735,10 @@ export const LEARNING_METRICS_FIXTURE = {
     {
       id: "PIR-002",
       incidentId: "INC-002",
-      title: "fx-rates-service upstream timeout misattribution",
+      title: "fx-rates-service: wrong timeout blamed",
       closedAt: "2026-12-01T15:10:00Z",
       budgetConsumedPct: 0.42,
-      summary: "Operator corrected edge-path target; Git PR restored timeout to 1200ms.",
+      summary: "Engineer corrected the target; a code change restored the timeout to 1200ms.",
     },
   ],
 };
@@ -757,9 +757,9 @@ export const PLATFORM_HEALTH_FIXTURE = {
     { adapter: "Reasoning LLM", state: "CLOSED", failures: 0 },
   ],
   alerts14B: [
-    { id: "ALT-1", name: "Edge SLO Page Burn", state: "FIRING", condition: "burn_rate > 6x (Tier 2)" },
-    { id: "ALT-2", name: "Worker Stall / Queue Age", state: "CLEARED", condition: "queue_age > 30s" },
-    { id: "ALT-3", name: "Self-Heal Revert Conflict", state: "CLEARED", condition: "gitops_revert_detected" },
+    { id: "ALT-1", name: "Customer-facing error speed", state: "FIRING", condition: "Over 6x limit (Level 2)" },
+    { id: "ALT-2", name: "Background worker delay", state: "CLEARED", condition: "Waiting over 30s" },
+    { id: "ALT-3", name: "Auto-sync conflict", state: "CLEARED", condition: "No conflict detected" },
   ],
   provenance: "simulated" as const,
 };

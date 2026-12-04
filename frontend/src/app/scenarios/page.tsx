@@ -20,14 +20,14 @@ import { cn } from "@/lib/utils";
 import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 
 const TELEMETRY_LABELS: Record<"fixture" | "live_otel", string> = {
-  fixture: "Sample Test Data (Saved Scenarios)",
-  live_otel: "Live Monitoring (OTel + Prometheus)",
+  fixture: "Sample data (saved scenarios)",
+  live_otel: "Live monitoring",
 };
 
 const REASONING_LABELS: Record<"llm" | "rules" | "fault", string> = {
-  llm: "Gemini AI (With Safety Limits)",
-  rules: "Rule-Based Backup",
-  fault: "Failure Test (Simulated AI Error)",
+  llm: "AI engine (with safety limits)",
+  rules: "Backup rules",
+  fault: "Failure test (simulated AI error)",
 };
 
 export default function ScenarioRunnerPage() {
@@ -61,7 +61,7 @@ export default function ScenarioRunnerPage() {
     setRunError(null);
     setCreatedIncidentId(null);
     if (!user) {
-      setRunError("Please sign in first to create a custom incident in PostgreSQL and run Gemini AI.");
+      setRunError("Please sign in first to create a problem and run the AI.");
       return;
     }
     setRunningCode("CUSTOM");
@@ -104,13 +104,13 @@ export default function ScenarioRunnerPage() {
       setCreatedIncidentId(incId);
       setDataMode("live");
       setRunLog(
-        `Custom Incident ${incId.slice(0, 8)} created in PostgreSQL · analyzed by ${agentStatus}`
+        `Problem ${incId.slice(0, 8)} created · analyzed by ${agentStatus}`
       );
     } catch (err) {
       if (err instanceof ApiError) {
         setRunError(`${err.code}: ${err.message}${err.detail ? ` — ${err.detail}` : ""}`);
       } else {
-        setRunError("Failed to create custom incident. Check backend on http://localhost:8000.");
+        setRunError("Could not create the problem. Make sure the backend server is running.");
       }
     } finally {
       setRunningCode(null);
@@ -146,7 +146,7 @@ export default function ScenarioRunnerPage() {
         )
       );
       setRunLog(
-        `PostgreSQL SLO recompute: payments-api objective=${val}% -> 5m burn=${shortBurn.toFixed(1)}x (without re-ingesting)`
+        `Updated payments-api reliability target to ${val}% -> 5m error speed: ${shortBurn.toFixed(1)}x`
       );
     } catch (err) {
       if (err instanceof ApiError) {
@@ -181,7 +181,7 @@ export default function ScenarioRunnerPage() {
         )
       );
       setRunLog(
-        `Preview mode Scenario ${code} (${sc?.title}). Sign in at Operator Sign In to persist in PostgreSQL and run Gemini AI.`
+        `Preview mode: Scenario ${code} (${sc?.title}). Sign in to save results and run the AI.`
       );
       return;
     }
@@ -213,13 +213,13 @@ export default function ScenarioRunnerPage() {
       setCreatedIncidentId(incId);
       setDataMode("live");
       setRunLog(
-        `PostgreSQL Incident ${incId.slice(0, 8)} created for Scenario ${code} (${sc?.title}) · agent=${agentStatus}`
+        `Incident ${incId.slice(0, 8)} created for Scenario ${code} (${sc?.title}) · AI status: ${agentStatus}`
       );
     } catch (err) {
       if (err instanceof ApiError) {
         setRunError(`${err.code}: ${err.message}${err.detail ? ` — ${err.detail}` : ""}`);
       } else {
-        setRunError("Backend request failed. Check uvicorn on http://localhost:8000.");
+        setRunError("Could not reach the backend server. Please make sure it is running.");
       }
     } finally {
       setRunningCode(null);
@@ -246,17 +246,17 @@ export default function ScenarioRunnerPage() {
           <div>
             <h2 className="card-title flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-[var(--accent)]" />
-              Create Custom Incident (Live Gemini AI Diagnosis)
+              Create your own incident
             </h2>
             <p className="text-[13px] text-[var(--text-muted)] mt-0.5">
-              Enter your own service, error rate, Envoy log, and config change — Gemini AI will diagnose this exact incident in real time.
+              Describe the problem and the AI will diagnose it.
             </p>
           </div>
         </div>
 
         <form onSubmit={handleRunCustom} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
           <label className="block space-y-1 lg:col-span-2">
-            <span className="micro-label">Incident Title</span>
+            <span className="micro-label">Problem title</span>
             <input
               type="text"
               required
@@ -268,7 +268,7 @@ export default function ScenarioRunnerPage() {
           </label>
 
           <label className="block space-y-1">
-            <span className="micro-label">Target Service</span>
+            <span className="micro-label">Affected service</span>
             <select
               value={customService}
               onChange={(e) => setCustomService(e.target.value)}
@@ -293,7 +293,7 @@ export default function ScenarioRunnerPage() {
 
           <div className="grid grid-cols-2 gap-2">
             <label className="block space-y-1">
-              <span className="micro-label">Error %</span>
+              <span className="micro-label">Error rate (%)</span>
               <input
                 type="number"
                 min={0}
@@ -305,7 +305,7 @@ export default function ScenarioRunnerPage() {
               />
             </label>
             <label className="block space-y-1">
-              <span className="micro-label">Envoy Flag</span>
+              <span className="micro-label">Failure type</span>
               <select
                 value={customFlags}
                 onChange={(e) => setCustomFlags(e.target.value)}
@@ -322,7 +322,7 @@ export default function ScenarioRunnerPage() {
           </div>
 
           <label className="block space-y-1 lg:col-span-2">
-            <span className="micro-label">Service / Envoy Log Message</span>
+            <span className="micro-label">Error message from the service</span>
             <input
               type="text"
               required
@@ -335,7 +335,7 @@ export default function ScenarioRunnerPage() {
 
           <div className="grid grid-cols-3 gap-2 lg:col-span-2">
             <label className="block space-y-1">
-              <span className="micro-label">Changed Field</span>
+              <span className="micro-label">Setting changed</span>
               <input
                 type="text"
                 value={customField}
@@ -344,7 +344,7 @@ export default function ScenarioRunnerPage() {
               />
             </label>
             <label className="block space-y-1">
-              <span className="micro-label">Old Value</span>
+              <span className="micro-label">Before</span>
               <input
                 type="text"
                 value={customPrev}
@@ -353,7 +353,7 @@ export default function ScenarioRunnerPage() {
               />
             </label>
             <label className="block space-y-1">
-              <span className="micro-label">New Value</span>
+              <span className="micro-label">After</span>
               <input
                 type="text"
                 value={customNext}
@@ -371,7 +371,7 @@ export default function ScenarioRunnerPage() {
                 onChange={(e) => setCustomEmergency(e.target.checked)}
                 className="h-4 w-4 accent-[var(--accent)]"
               />
-              Mark as recent human emergency change (&lt;30m safety guard test)
+              A person made an emergency change in the last 30 minutes
             </label>
 
             <button
@@ -380,7 +380,7 @@ export default function ScenarioRunnerPage() {
               className="ops-btn ops-btn-primary h-9 px-5 text-[13.5px]"
             >
               <Play className="h-3.5 w-3.5" />
-              {runningCode === "CUSTOM" ? "Creating & Analyzing..." : "Create & Run Gemini AI"}
+              {runningCode === "CUSTOM" ? "Running..." : "Create and run"}
             </button>
           </div>
         </form>
@@ -389,32 +389,32 @@ export default function ScenarioRunnerPage() {
       {/* Quick Start Recommended Scenarios */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="section-title">Quick Start</h2>
+          <h2 className="section-title">Quick start</h2>
           <span className="text-[12.5px] text-[var(--text-muted)]">
-            Runs the test, asks Gemini AI, and saves the result
+            Runs the test and saves the result
           </span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           {[
             {
               code: "A",
-              title: "Connection Pool Crash",
-              desc: "AI finds a bad connection limit change and suggests rolling it back.",
+              title: "Too many connections",
+              desc: "AI finds a bad connection limit change and suggests undoing it.",
             },
             {
               code: "F",
-              title: "Human Safety Guard",
-              desc: "Blocks automatic rollback because a human engineer edited it <30m ago.",
+              title: "Recent human change",
+              desc: "AI will not auto-undo a change a person made in the last 30 minutes.",
             },
             {
               code: "Q",
-              title: "Prompt Injection Test",
-              desc: "Catches a tricked commit message while still finding the real root cause.",
+              title: "Tricked message test",
+              desc: "AI ignores a fake instruction in a change note and still finds the real cause.",
             },
             {
               code: "B",
-              title: "Test Traffic Filtering",
-              desc: "Separates failing canary test traffic from healthy customer requests.",
+              title: "Test traffic filtering",
+              desc: "Separates failing test traffic from healthy customer requests.",
             },
           ].map((item) => (
             <div key={item.code} className="ops-card p-4 flex flex-col justify-between gap-3">
@@ -548,14 +548,8 @@ export default function ScenarioRunnerPage() {
       {/* Measured vs Assumed Summary */}
       <div className="ops-glass rounded-[16px] border-l-[3px] border-l-[var(--accent)] px-5 py-3.5 flex items-center justify-between gap-4">
         <p className="flex-1 min-w-[240px] text-[14px] text-[var(--text-muted)]">
-          <span className="text-[var(--text)]">
-            Measured vs Assumed (R1 / Part II Errata #5):
-          </span>{" "}
-          5m fixture window (30,000 reqs) is{" "}
-          <strong className="font-semibold text-[var(--text)]">measured</strong>; prior 55m
-          baseline (0% error) is{" "}
-          <strong className="font-semibold text-[var(--text)]">assumed</strong> when evaluating
-          1h long window on 5m fixtures.
+          <strong className="font-semibold text-[var(--text)]">Real data:</strong> last 5 minutes (30,000 requests).{" "}
+          <strong className="font-semibold text-[var(--text)]">Assumed:</strong> earlier 55 minutes had no errors.
         </p>
         <ProvenanceBadge kind="simulated" className="shrink-0" />
       </div>

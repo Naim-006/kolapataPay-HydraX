@@ -104,7 +104,7 @@ export default function LearningPage() {
                 {precisionPct}%
               </td>
               <td className="px-4 text-right text-[14px] tabular-nums text-[var(--text-muted)] whitespace-nowrap">
-                {totalEvaluated} attributions
+                {totalEvaluated} cases
               </td>
               <td className="px-4 text-[14px] text-[var(--text-muted)]">
                 <span
@@ -123,7 +123,7 @@ export default function LearningPage() {
                 {abstentionPct}%
               </td>
               <td className="px-4 text-right text-[14px] tabular-nums text-[var(--text-muted)] whitespace-nowrap">
-                blind-spot cases
+                missing-evidence cases
               </td>
               <td className="px-4 text-[14px] text-[var(--text-muted)]">
                 <span
@@ -142,7 +142,7 @@ export default function LearningPage() {
                 {evidencePct}%
               </td>
               <td className="px-4 text-right text-[14px] tabular-nums text-[var(--text-muted)] whitespace-nowrap">
-                cited IDs
+                evidence items
               </td>
               <td className="px-4 text-[14px] text-[var(--text-muted)]">
                 <span
@@ -163,7 +163,7 @@ export default function LearningPage() {
         <div className="space-y-3">
           {correctionsList.length === 0 ? (
             <div className="ops-card text-[14px] text-[var(--text-muted)]">
-              No operator corrections recorded in PostgreSQL yet. Use Correct / Decline on any incident attribution to record one.
+              No corrections yet. Use Correct or Decline on an incident&apos;s cause to add one.
             </div>
           ) : (
             correctionsList.map((c) => (

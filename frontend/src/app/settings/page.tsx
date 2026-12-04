@@ -11,10 +11,16 @@ import { cn } from "@/lib/utils";
 import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 
 const AUTONOMY_LABELS: Record<AutonomyLevel, string> = {
-  L0: "L0 — Observe only",
-  L1: "L1 — Suggest (human confirms all)",
-  L2: "L2 — Act with named human approval",
-  L3: "L3 — Act within idempotent guardrails",
+  L0: "L0 – Watch only",
+  L1: "L1 – Suggest only (you approve everything)",
+  L2: "L2 – Fix after you approve",
+  L3: "L3 – Auto-fix within safety limits",
+};
+
+const EXCLUSION_LABELS: Record<"canary_route" | "local_rate_limiter" | "retried_attempts", string> = {
+  canary_route: "Test traffic (canary)",
+  local_rate_limiter: "Requests blocked by rate limit",
+  retried_attempts: "Automatic retries",
 };
 
 const THEME_OPTIONS: ThemePreference[] = ["light", "dark", "system"];
@@ -36,7 +42,7 @@ export default function SettingsPolicyPage() {
     setSavedMsg(null);
     setSaveErr(null);
     if (!user) {
-      setSaveErr("Sign in at Operator Sign In (/login) to persist policy updates to backend.");
+      setSaveErr("Please sign in first to save settings.");
       return;
     }
     try {
@@ -48,12 +54,12 @@ export default function SettingsPolicyPage() {
           max_actions_per_hour: policy.maxActionsPerHour,
         }),
       ]);
-      setSavedMsg("Saved autonomy & agent budgets to live backend policy.");
+      setSavedMsg("Settings saved.");
     } catch (err) {
       if (err instanceof ApiError) {
         setSaveErr(`${err.code}: ${err.message}`);
       } else {
-        setSaveErr("Failed to save policy to backend.");
+        setSaveErr("Could not save settings.");
       }
     }
   };
@@ -360,12 +366,12 @@ export default function SettingsPolicyPage() {
                           ...p,
                           exclusions: { ...p.exclusions, [rule]: e.target.checked },
                         }));
-                        setSavedMsg(`Updated exclusion rule: ${rule}`);
+                        setSavedMsg(`Updated ignored traffic rule: ${EXCLUSION_LABELS[rule]}`);
                       }}
                       className="h-4 w-4 accent-[var(--accent)] cursor-pointer"
                     />
-                    <span className="font-mono text-[14.5px] text-[var(--text)]">
-                      {rule}
+                    <span className="text-[14.5px] text-[var(--text)]">
+                      {EXCLUSION_LABELS[rule]}
                     </span>
                   </label>
                 )
