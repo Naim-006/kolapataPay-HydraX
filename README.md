@@ -111,3 +111,36 @@ Both **Part I (R1–R6, Scenarios A–H)** and **Part II (R7–R17, Scenarios I�
 - [ ] Operator UI (SLI/exclusions, attribution/evidence, safety gates, approval/edit/kill-switch, trajectories, history)
 - [ ] 5 Architecture Decision Records (ADRs) + C4 Context & Container Diagrams
 - [ ] Acceptance Verification (`tests/check_cases.py` + Part I & Part II scenario suite)
+
+---
+
+## 6. Local Quickstart (8 GB RAM Dev Mode)
+
+```powershell
+# 1. Activate Python 3.12 virtualenv
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+
+# 2. Configure environment (never commit .env)
+Copy-Item .env.example .env
+
+# 3. Start PostgreSQL 16 only (keep observability off in dev mode)
+docker compose up -d postgres
+.\.venv\Scripts\python.exe -m alembic upgrade head
+
+# 4. Run API, Worker, and Frontend in separate terminals
+.\.venv\Scripts\python.exe -m uvicorn backend.entrypoints.api:app --reload --port 8000
+.\.venv\Scripts\python.exe -m backend.entrypoints.worker
+cd frontend; npm install; npm run dev
+
+# 5. Run foundation & architecture tests
+.\.venv\Scripts\python.exe -m pytest -v
+```
+
+### Architecture & Team Docs
+- [Project Overview](docs/PROJECT_OVERVIEW.md) · [Requirements Traceability](docs/REQUIREMENTS_TRACEABILITY.md) · [Scenario Matrix](docs/SCENARIO_MATRIX.md)
+- [System Architecture](docs/SYSTEM_ARCHITECTURE.md) · [Hexagonal Architecture](docs/HEXAGONAL_ARCHITECTURE.md) · [C4 & ER Diagrams](docs/C4_DIAGRAMS.md)
+- [Database Design](docs/DATABASE_DESIGN.md) · [API Contracts](docs/API_CONTRACTS.md) · [Auth & RBAC](docs/AUTH_RBAC_DESIGN.md)
+- [AI Agent Design](docs/AI_AGENT_DESIGN.md) · [Safety Policy](docs/SAFETY_POLICY.md) · [Team Work Allocation](docs/TEAM_WORK_ALLOCATION.md)
+- [Implementation Roadmap](docs/IMPLEMENTATION_ROADMAP.md) · [ADRs](docs/adrs/) · [Evidence Log](docs/EVIDENCE_LOG.md)
