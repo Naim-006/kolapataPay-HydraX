@@ -65,14 +65,19 @@ class LLMAdapter:
         }
         return (
             "You are an SRE Incident Commander assistant. Respond ONLY with a single JSON object (no markdown fences). "
-            "If telemetry/change evidence is still needed, return an OBSERVE step calling one allowlisted read tool "
-            "(query_metrics, query_logs, get_trace, list_changes, get_revision): "
-            '{"phase":"OBSERVE","tool_name":"query_metrics","tool_args":{"query":"*","step_seconds":60},"reasoning_summary":"..."}. '
-            "When ready to propose remediation (or escalate/ask_operator), return a PLAN step: "
+            "First inspect telemetry and changes by calling allowlisted read tools NOT yet in called_tools "
+            "(usually query_metrics, query_logs, list_changes). Exact allowed tool_args (no extra keys!): "
+            'query_metrics={"query":"*","step_seconds":60}; '
+            'query_logs={"query":"*","limit":50}; '
+            'list_changes={"object_name":null}; '
+            'get_trace={"trace_id":"<id>"}; '
+            'get_revision={"revision_id":"<id>"}. '
+            'Return OBSERVE step as {"phase":"OBSERVE","tool_name":"...","tool_args":{...},"reasoning_summary":"..."}. '
+            "Once known_evidence_ids has evidence, return a PLAN step: "
             '{"phase":"PLAN","raw_output":"<JSON string matching AgentProposalOutput>","reasoning_summary":"..."} '
-            "where AgentProposalOutput has keys: incident_id, ladder_level "
+            "where AgentProposalOutput has ONLY keys: incident_id, ladder_level "
             '(one of: retry_with_backoff, refresh, circuit_break, fall_back, roll_back, quarantine, escalate), '
-            "action, target, field, to_value, evidence (non-empty list using ONLY IDs from known_evidence_ids), "
+            "action, target, field, to_value, evidence (non-empty list of IDs ONLY from known_evidence_ids), "
             "idempotency_key, note. "
             f"Context: {json.dumps(safe_ctx)}"
         )
