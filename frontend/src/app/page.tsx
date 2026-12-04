@@ -263,7 +263,7 @@ export default function OverviewPage() {
               />
             ) : (
             <div className="ops-table-wrap">
-              <table className="ops-table min-w-[1190px]">
+              <table className="ops-table w-full min-w-[780px]">
                 <colgroup>
                   <col className="w-[100px]" />
                   <col className="w-[130px]" />
@@ -402,8 +402,8 @@ export default function OverviewPage() {
                       isFailing && "border-[var(--danger-border)]"
                     )}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[13.5px] font-semibold text-[var(--text)] truncate">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="font-mono text-[13px] font-semibold text-[var(--text)] break-words">
                         {svc.name}
                       </span>
                       <StatusBadge
@@ -485,7 +485,7 @@ export default function OverviewPage() {
             </div>
 
             <div className="ops-table-wrap">
-              <table className="ops-table min-w-[1044px]">
+              <table className="ops-table w-full min-w-[820px]">
                 <colgroup>
                   <col className="w-[44px]" />
                   <col className="min-w-[220px]" />

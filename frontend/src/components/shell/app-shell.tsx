@@ -18,7 +18,6 @@ import {
 import { useOps } from "@/lib/ops-context";
 import { useI18n } from "@/i18n";
 import type { I18nKey } from "@/i18n/en";
-import { RoleSchema, type Role } from "@/lib/schemas";
 import { cn } from "@/lib/utils";
 import { TeaBackdrop, SoftSidebarSprig } from "@/components/shell/tea-backdrop";
 
@@ -41,9 +40,6 @@ const NAV_ITEMS: {
   { href: "/settings", labelKey: "nav.settings", icon: Settings },
   { href: "/login", labelKey: "nav.auth", icon: LogIn },
 ];
-
-const EDGE_PATH_TEXT =
-  "edge-path: gateway-edge → payments-api → {ledger, kyc, fx-rates}";
 
 function TeaLeafMark({ className }: { className?: string }) {
   return (
@@ -77,8 +73,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
   const {
     user,
-    role,
-    setRole,
     killSwitchActive,
     toggleKillSwitch,
     degradedReason,
@@ -171,104 +165,73 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {/* Vertically centered tea sprig in free space above footer (hidden on <700px height) */}
             <div
               aria-hidden="true"
-              className="tea-light-only ops-sidebar-sprig pointer-events-none select-none flex-1 min-h-[120px] flex items-center justify-start overflow-hidden"
+              className="tea-light-only ops-sidebar-sprig pointer-events-none select-none flex-1 min-h-[40px] flex items-center justify-start overflow-hidden"
             >
-              <SoftSidebarSprig className="-ml-2 w-[150px] h-[160px] text-[#5F8F58] opacity-[0.20]" />
+              <SoftSidebarSprig className="-ml-2 w-[130px] h-[140px] text-[#5F8F58] opacity-[0.18]" />
             </div>
           </div>
-        </div>
-      </aside>
 
-      {/* Main Column */}
-      <div className="relative z-10 flex-1 min-w-0 flex flex-col">
-        {/* Floating Glass Top Bar */}
-        <div className="px-8 pt-4 max-w-[1440px] w-full mx-auto">
-          <header className="ops-topbar ops-glass ops-glass-textured rounded-[16px] min-h-[56px] px-4 py-2 flex flex-wrap min-[880px]:flex-nowrap items-center justify-between gap-3 min-[880px]:gap-4">
-            <div className="flex items-center min-w-0 flex-1 basis-full min-[880px]:basis-auto">
-              <span
-                title={EDGE_PATH_TEXT}
-                className="font-mono text-[13px] text-[var(--text-muted)] truncate"
-              >
-                {EDGE_PATH_TEXT}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap min-[880px]:flex-nowrap items-center gap-2.5 min-[880px]:gap-3 shrink-0 max-w-full">
-              {/* Auth Status / Role Switcher */}
-              {user ? (
-                <div className="ops-role-control h-10 flex items-center gap-2.5 rounded-[10px] border border-[var(--accent-border)] bg-[var(--accent-bg)] px-3">
-                  <span
-                    title={`${user.email} (${user.role})`}
-                    className="text-[13px] font-medium text-[var(--text)] whitespace-nowrap max-w-[190px] truncate"
-                  >
-                    {user.display_name} · <span className="text-[var(--accent)]">{user.uiRole}</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => signOut()}
-                    title={t("shell.signOut")}
-                    className="inline-flex items-center gap-1 rounded-[7px] border border-[var(--border)] bg-[var(--glass-strong)] px-2 py-1 text-[12px] text-[var(--text-muted)] hover:text-[var(--text)] whitespace-nowrap"
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                    <span>{t("shell.signOut")}</span>
-                  </button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <div className="ops-role-control h-10 flex items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] px-3">
-                    <span className="micro-label whitespace-nowrap">
-                      {t("shell.role")}
-                    </span>
-                    <select
-                      aria-label="Operator role"
-                      value={role}
-                      onChange={(e) => setRole(e.target.value as Role)}
-                      className="border-0 bg-transparent min-h-0 h-9 pr-1 text-[14px] font-medium text-[var(--text)] focus:outline-none cursor-pointer"
-                    >
-                      {RoleSchema.options.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
-                      ))}
-                    </select>
+          {/* Sidebar Bottom: Account & Emergency Kill Switch */}
+          <div className="p-3.5 border-t border-[var(--border)] bg-[var(--glass-strong)] space-y-2.5 shrink-0">
+            {user ? (
+              <div className="rounded-[12px] border border-[var(--accent-border)] bg-[var(--accent-bg)] p-2.5 space-y-2">
+                <div className="min-w-0">
+                  <div className="text-[13px] font-semibold text-[var(--text)] truncate">
+                    {user.display_name}
                   </div>
-                  <Link href="/login" className="ops-btn ops-btn-primary h-10 whitespace-nowrap">
-                    <LogIn className="h-4 w-4 shrink-0" />
-                    <span>{t("shell.signIn")}</span>
-                  </Link>
+                  <div className="text-[11.5px] font-mono text-[var(--accent)] truncate">
+                    {user.uiRole}
+                  </div>
                 </div>
-              )}
-
-              {/* Global Kill Switch */}
-              {!confirmKill ? (
                 <button
                   type="button"
-                  onClick={async () => {
-                    setKillError(null);
-                    if (killSwitchActive) {
-                      const err = await toggleKillSwitch();
-                      if (err) setKillError(err);
-                    } else {
-                      setConfirmKill(true);
-                    }
-                  }}
-                  className={cn(
-                    "ops-btn ops-btn-danger ops-kill-btn font-semibold",
-                    killSwitchActive && "border-[var(--danger)]"
-                  )}
+                  onClick={() => signOut()}
+                  className="ops-btn w-full justify-center h-8 min-h-0 text-[12px]"
                 >
-                  <Power className="h-4 w-4 shrink-0" />
-                  <span>
-                    {killSwitchActive
-                      ? t("shell.killSwitchActive")
-                      : t("shell.killSwitch")}
-                  </span>
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>{t("shell.signOut")}</span>
                 </button>
-              ) : (
-                <div className="h-10 flex items-center gap-2 rounded-[10px] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3">
-                  <span className="text-[13px] font-medium text-[var(--danger)] whitespace-nowrap">
-                    {t("shell.dropAllConfirm")}
-                  </span>
+              </div>
+            ) : (
+              <Link
+                href="/login"
+                className="ops-btn ops-btn-primary w-full justify-center h-9 text-[13px]"
+              >
+                <LogIn className="h-4 w-4 shrink-0" />
+                <span>{t("shell.signIn")}</span>
+              </Link>
+            )}
+
+            {!confirmKill ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  setKillError(null);
+                  if (killSwitchActive) {
+                    const err = await toggleKillSwitch();
+                    if (err) setKillError(err);
+                  } else {
+                    setConfirmKill(true);
+                  }
+                }}
+                className={cn(
+                  "ops-btn ops-btn-danger ops-kill-btn w-full justify-center h-9 text-[12.5px] font-semibold",
+                  killSwitchActive && "border-[var(--danger)]"
+                )}
+              >
+                <Power className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {killSwitchActive
+                    ? t("shell.killSwitchActive")
+                    : t("shell.killSwitch")}
+                </span>
+              </button>
+            ) : (
+              <div className="rounded-[10px] border border-[var(--danger-border)] bg-[var(--danger-bg)] p-2 space-y-1.5">
+                <div className="text-[12px] font-medium text-[var(--danger)] text-center">
+                  {t("shell.dropAllConfirm")}
+                </div>
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={async () => {
@@ -277,23 +240,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       if (err) setKillError(err);
                       setConfirmKill(false);
                     }}
-                    className="rounded-[8px] border border-[var(--danger)] bg-[var(--danger-bg)] px-2.5 py-1 text-[12.5px] font-semibold text-[var(--danger)] hover:bg-[var(--danger-hover)] whitespace-nowrap"
+                    className="flex-1 rounded-[7px] border border-[var(--danger)] bg-[var(--danger-bg)] py-1 text-[12px] font-semibold text-[var(--danger)]"
                   >
                     {t("shell.confirm")}
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmKill(false)}
-                    className="rounded-[8px] border border-[var(--border)] bg-[var(--glass-strong)] px-2.5 py-1 text-[12.5px] text-[var(--text-muted)] hover:text-[var(--text)] whitespace-nowrap"
+                    className="flex-1 rounded-[7px] border border-[var(--border)] bg-[var(--glass-strong)] py-1 text-[12px] text-[var(--text-muted)]"
                   >
                     {t("shell.cancel")}
                   </button>
                 </div>
-              )}
-            </div>
-          </header>
-        </div>
+              </div>
+            )}
 
+            <div className="flex items-center justify-between text-[11.5px] text-[var(--text-muted)] px-1">
+              <span>{t("shell.timezone")}</span>
+              <span className="font-mono">BST (UTC+6)</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="relative z-10 flex-1 min-w-0 flex flex-col">
         {killError && (
           <div className="px-8 pt-3 max-w-[1440px] w-full mx-auto">
             <div className="ops-glass rounded-[12px] border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-2.5 flex items-center justify-between gap-3 text-[13.5px] text-[var(--danger)]">

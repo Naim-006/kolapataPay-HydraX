@@ -746,7 +746,7 @@ export default function IncidentWorkspacePage() {
           <div
             role="tablist"
             aria-label="Incident workspace sections"
-            className="flex items-center gap-1 border-b border-[var(--border)] overflow-x-auto overflow-y-hidden"
+            className="flex flex-wrap items-center gap-1 border-b border-[var(--border)]"
           >
             {TABS.map((tab) => {
               const isSelected = activeTab === tab.id;
@@ -1255,7 +1255,7 @@ export default function IncidentWorkspacePage() {
                 />
               ) : (
                 <div className="ops-table-wrap">
-                  <table className="ops-table min-w-[820px]">
+                  <table className="ops-table w-full">
                     <thead>
                       <tr>
                         <th className="px-4 whitespace-nowrap">{t("inc.traj.step")}</th>
