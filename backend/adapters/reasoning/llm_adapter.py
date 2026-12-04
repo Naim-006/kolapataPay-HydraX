@@ -53,27 +53,53 @@ class LLMAdapter:
         return bool(self._api_keys)
 
     def _build_prompt(self, context: dict[str, Any]) -> str:
-        # Pass only sanitized observations and strict schema contract
+        # Pass only sanitized structured observations and strict schema contract (never raw log messages)
+        safe_changes = [
+            {
+                "evidence_id": c.get("evidence_id") or c.get("id"),
+                "source": c.get("source"),
+                "object_kind": c.get("object_kind"),
+                "object_name": c.get("object_name"),
+                "field": c.get("field"),
+                "previous_value": c.get("previous_value"),
+                "new_value": c.get("new_value"),
+            }
+            for c in list(context.get("changes") or [])[:5]
+            if isinstance(c, dict)
+        ]
+        safe_logs = [
+            {
+                "evidence_id": ln.get("evidence_id") or ln.get("id"),
+                "service": ln.get("service"),
+                "response_flags": ln.get("response_flags"),
+                "status_code": ln.get("status_code"),
+            }
+            for ln in list(context.get("logs") or [])[:5]
+            if isinstance(ln, dict)
+        ]
         safe_ctx = {
             "incident_id": context.get("incident_id"),
             "service": context.get("service"),
             "step_index": context.get("step_index", 0),
             "called_tools": context.get("called_tools", []),
             "known_evidence_ids": context.get("known_evidence_ids", []),
+            "observed_changes": safe_changes,
+            "observed_logs": safe_logs,
             "missing_evidence": context.get("missing_evidence", []),
             "sanitized_summary": context.get("sanitized_summary", ""),
         }
         return (
             "You are an SRE Incident Commander assistant. Respond ONLY with a single JSON object (no markdown fences). "
-            "First inspect telemetry and changes by calling allowlisted read tools NOT yet in called_tools "
-            "(usually query_metrics, query_logs, list_changes). Exact allowed tool_args (no extra keys!): "
+            "NEVER repeat a tool already listed in called_tools. "
+            "Call each missing tool among query_metrics, query_logs, list_changes at most once. Exact allowed tool_args (no extra keys!): "
             'query_metrics={"query":"*","step_seconds":60}; '
             'query_logs={"query":"*","limit":50}; '
-            'list_changes={"object_name":null}; '
+            'list_changes={}; '
             'get_trace={"trace_id":"<id>"}; '
             'get_revision={"revision_id":"<id>"}. '
             'Return OBSERVE step as {"phase":"OBSERVE","tool_name":"...","tool_args":{...},"reasoning_summary":"..."}. '
-            "Once known_evidence_ids has evidence, return a PLAN step: "
+            "Once query_metrics, query_logs, and list_changes are all in called_tools (and known_evidence_ids is non-empty), "
+            "you MUST immediately return a PLAN step: "
             '{"phase":"PLAN","raw_output":"<JSON string matching AgentProposalOutput>","reasoning_summary":"..."} '
             "where AgentProposalOutput has ONLY keys: incident_id, ladder_level "
             '(one of: retry_with_backoff, refresh, circuit_break, fall_back, roll_back, quarantine, escalate), '
