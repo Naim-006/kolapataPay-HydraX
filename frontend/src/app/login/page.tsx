@@ -3,41 +3,48 @@
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { motion } from "framer-motion";
 import {
   ArrowLeft,
-  Bot,
+  ChevronDown,
   Eye,
   EyeOff,
   Lock,
-  LogIn,
   ShieldCheck,
-  UserPlus,
 } from "lucide-react";
 import { useOps } from "@/lib/ops-context";
-import { useI18n } from "@/i18n";
 import {
   ApiError,
   getGoogleOAuthLoginUrl,
   getGoogleOAuthStatusRequest,
 } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { BrandLeafLogo } from "@/components/landing/BrandLeafLogo";
+import { LeafField } from "@/components/landing/LeafField";
+import { GlassOverlay } from "@/components/landing/GlassOverlay";
+import { HeroHeadline } from "@/components/landing/HeroHeadline";
+import { useReducedMotion, useSharedPointerRef } from "@/components/landing/use-landing-env";
 
 const ROLE_OPTIONS = [
   {
     value: "SRE On-Call",
-    summary: "Run scenarios, Gemini AI investigations, approve standard fixes & verify/close incidents",
+    plainLabel: "On-call engineer",
+    summary: "Starts test problems, runs the AI investigator, approves routine fixes, and closes incidents.",
   },
   {
     value: "Platform Engineer (Mesh/GitOps)",
-    summary: "Configure SLOs, manage L0–L3 autonomy & agent budgets, approve GitOps rollbacks",
+    plainLabel: "Platform engineer",
+    summary: "Sets reliability goals, decides how much the system can do on its own, and approves rollbacks.",
   },
   {
     value: "Service Owner",
-    summary: "Read incidents, confirm/correct attribution & generate PIRs (writes return HTTP 403)",
+    plainLabel: "Service owner",
+    summary: "Reviews incidents for their service, confirms or corrects the cause, and writes reports. Cannot make changes.",
   },
   {
     value: "Engineering Manager",
-    summary: "Executive approvals/overrides, autonomy management, closure & PIR review",
+    plainLabel: "Engineering manager",
+    summary: "Gives final approvals, manages automation level, and reviews closed incidents.",
   },
 ];
 
@@ -46,25 +53,25 @@ const DEMO_USERS = [
     email: "sre@kolapatapay.demo",
     password: "ChaBagan!SRE2026",
     role: "SRE On-Call",
-    label: "Amina Rahman · Full Incident & Gemini AI Control",
+    plainRole: "On-call engineer",
   },
   {
     email: "platform@kolapatapay.demo",
     password: "ChaBagan!Plat2026",
     role: "Platform Engineer (Mesh/GitOps)",
-    label: "Tariq Mahmud · SLO Config, Policy Budgets & GitOps",
+    plainRole: "Platform engineer",
   },
   {
     email: "owner@kolapatapay.demo",
     password: "ChaBagan!Owner2026",
     role: "Service Owner",
-    label: "Nadia Karim · Read-only + Attribution Review (403 on Writes)",
+    plainRole: "Service owner",
   },
   {
     email: "manager@kolapatapay.demo",
     password: "ChaBagan!Mgr2026",
     role: "Engineering Manager",
-    label: "Faisal Chowdhury · Approvals, Policy & Incident Closure",
+    plainRole: "Engineering manager",
   },
 ];
 
@@ -91,11 +98,32 @@ function GoogleIcon() {
   );
 }
 
+function toFriendlyAuthError(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    console.error(`[Auth ${err.code}]`, err.message);
+    const code = err.code.toUpperCase();
+    if (code.includes("INVALID_CREDENTIALS") || code.includes("UNAUTHORIZED") || code.includes("401")) {
+      return "That email or password doesn't look right. Please try again.";
+    }
+    if (code.includes("EMAIL_EXISTS") || code.includes("CONFLICT") || code.includes("ALREADY")) {
+      return "An account with this email already exists. Try signing in instead.";
+    }
+    if (code.includes("VALIDATION")) {
+      return "Please check your details and try again.";
+    }
+    return "We couldn't sign you in right now. Please check your details and try again.";
+  }
+  console.error("[Auth error]", err);
+  return fallback;
+}
+
 function AuthPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, signIn, signUp, adoptCookieSession, signOut } = useOps();
-  const { t } = useI18n();
+
+  const reducedMotion = useReducedMotion();
+  const pointerRef = useSharedPointerRef(reducedMotion);
 
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("sre@kolapatapay.demo");
@@ -122,22 +150,32 @@ function AuthPageInner() {
 
     const oauthResult = searchParams.get("oauth");
     const oauthErr = searchParams.get("oauth_error");
+    let errTimer: number | undefined;
     if (oauthResult === "success") {
       adoptCookieSession()
         .then((me) => {
           if (!active) return;
-          setSuccessMsg(`Signed in with Google as ${me.display_name} (${me.role}).`);
+          setSuccessMsg(`Welcome back, ${me.display_name}! Opening your dashboard…`);
           router.push("/");
         })
-        .catch(() => {
-          if (active) setErrorMsg("Google OAuth succeeded, but session verification failed.");
+        .catch((err) => {
+          console.error("[Google OAuth session verify failed]", err);
+          if (active) {
+            setErrorMsg("Google sign-in worked, but we couldn't verify your session. Please try again.");
+          }
         });
     } else if (oauthErr) {
-      setErrorMsg(`Google OAuth error: ${oauthErr}`);
+      console.error("[Google OAuth error]", oauthErr);
+      errTimer = window.setTimeout(() => {
+        if (active) {
+          setErrorMsg("Google sign-in didn't complete. Please try again or use your email.");
+        }
+      }, 0);
     }
 
     return () => {
       active = false;
+      if (errTimer !== undefined) window.clearTimeout(errTimer);
     };
   }, [adoptCookieSession, router, searchParams]);
 
@@ -148,11 +186,11 @@ function AuthPageInner() {
 
     if (mode === "signup") {
       if (password.length < 8) {
-        setErrorMsg("Password must be at least 8 characters long.");
+        setErrorMsg("Please choose a password with at least 8 characters.");
         return;
       }
       if (password !== confirmPassword) {
-        setErrorMsg("Passwords do not match.");
+        setErrorMsg("Those two passwords don't match. Please check and try again.");
         return;
       }
     }
@@ -168,14 +206,15 @@ function AuthPageInner() {
               password,
               role: selectedRole,
             });
-      setSuccessMsg(`Authenticated as ${signedIn.display_name} (${signedIn.role}).`);
+      setSuccessMsg(`Welcome, ${signedIn.display_name}! Taking you to your dashboard…`);
       router.push("/");
     } catch (err) {
-      if (err instanceof ApiError) {
-        setErrorMsg(`${err.code}: ${err.message}`);
-      } else {
-        setErrorMsg("Authentication failed. Confirm backend API is running on port 8000.");
-      }
+      setErrorMsg(
+        toFriendlyAuthError(
+          err,
+          "We couldn't reach the server right now. Please make sure the service is running."
+        )
+      );
     } finally {
       setBusy(false);
     }
@@ -187,14 +226,15 @@ function AuthPageInner() {
     setBusy(true);
     try {
       const signedIn = await signIn(demo.email, demo.password);
-      setSuccessMsg(`Authenticated as ${signedIn.display_name} (${signedIn.role}).`);
+      setSuccessMsg(`Signed in as ${signedIn.display_name}. Opening dashboard…`);
       router.push("/");
     } catch (err) {
-      if (err instanceof ApiError) {
-        setErrorMsg(`${err.code}: ${err.message}`);
-      } else {
-        setErrorMsg("Demo login failed. Confirm PostgreSQL and backend API are running.");
-      }
+      setErrorMsg(
+        toFriendlyAuthError(
+          err,
+          "Demo sign-in couldn't reach the server. Please make sure the service is running."
+        )
+      );
     } finally {
       setBusy(false);
     }
@@ -203,75 +243,117 @@ function AuthPageInner() {
   const handleGoogleContinue = () => {
     setErrorMsg(null);
     if (!googleStatus?.configured) {
-      setErrorMsg(
-        `GOOGLE_OAUTH_NOT_CONFIGURED: Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env (redirect URI: ${
+      console.error(
+        `[GOOGLE_OAUTH_NOT_CONFIGURED] Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env (redirect URI: ${
           googleStatus?.redirect_uri ?? "http://localhost:8000/auth/google/callback"
-        }) and restart the backend.`
+        })`
+      );
+      setErrorMsg(
+        "Google sign-in isn't set up on this server yet. Please use a demo account or your email below."
       );
       return;
     }
     window.location.href = getGoogleOAuthLoginUrl(selectedRole);
   };
 
-  const activeRoleDesc =
-    ROLE_OPTIONS.find((r) => r.value === selectedRole)?.summary ?? "";
+  const activeRoleOption = ROLE_OPTIONS.find((r) => r.value === selectedRole);
 
   return (
-    <div className="min-h-screen flex flex-col">
-      {/* Standalone Top Header (No Sidebar) */}
-      <header className="border-b border-[var(--border)] bg-[var(--underlayer)] backdrop-blur-xl">
-        <div className="max-w-[1160px] mx-auto px-6 h-16 flex items-center justify-between gap-4">
-          <Link href="/" className="flex items-center gap-3 group">
-            <div className="h-9 w-9 rounded-[10px] bg-[var(--accent)] flex items-center justify-center shrink-0">
-              <Bot className="h-5 w-5 text-white" />
-            </div>
-            <div>
-              <div className="text-[15px] font-bold tracking-tight text-[var(--text)] leading-none">
+    <div
+      className="relative min-h-screen flex flex-col text-[#f5f2eb] selection:bg-[#d4a24f]/30 selection:text-[#f5f2eb] overflow-x-hidden"
+      style={{
+        background:
+          "linear-gradient(145deg, #0b1512 0%, #0f1d19 48%, #12231f 100%)",
+      }}
+    >
+      {/* Top-right warm amber/gold radial glow + subtle vignette */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-[1]"
+        style={{
+          background: [
+            "radial-gradient(ellipse 52% 48% at 78% 18%, rgba(201, 160, 102, 0.24) 0%, rgba(201, 160, 102, 0.06) 45%, transparent 75%)",
+            "radial-gradient(ellipse 85% 85% at 50% 50%, transparent 55%, rgba(5, 11, 9, 0.65) 100%)",
+          ].join(", "),
+        }}
+      />
+
+      {/* Floating depth-layered tea leaves + corner botanical silhouettes */}
+      <LeafField pointerRef={pointerRef} reducedMotion={reducedMotion} />
+
+      {/* Frosted glass overlay layer */}
+      <GlassOverlay />
+
+      {/* Standalone Top Header matching Image #1 */}
+      <header className="relative z-30 w-full">
+        <div className="max-w-[1220px] mx-auto px-6 sm:px-10 h-20 flex items-center justify-between gap-4">
+          <Link href="/" className="flex items-center gap-3 group focus:outline-none">
+            <BrandLeafLogo className="w-8 h-8 transition-transform duration-300 group-hover:scale-105" />
+            <div className="leading-tight">
+              <div className="text-[14.5px] sm:text-[15px] font-bold tracking-[0.06em] text-[#f5f2eb]">
                 CHA-BAGAN OPS AI
               </div>
-              <div className="text-[11.5px] font-mono text-[var(--text-muted)] mt-0.5">
+              <div className="text-[12px] text-[#8ca398] font-normal tracking-wide">
                 Kolapata Pay · Access Portal
               </div>
             </div>
           </Link>
 
-          <Link href="/" className="ops-btn h-9 px-3.5 text-[13px]">
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Overview
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 rounded-full border border-[#d4a24f]/40 bg-[#12231f]/55 px-4 sm:px-5 py-2 text-[13px] font-medium text-[#e8edea] backdrop-blur-md transition-all duration-200 hover:border-[#d4a24f] hover:bg-[#d4a24f]/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4a24f]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5 text-[#d4a24f]" />
+            <span>Back to Overview</span>
           </Link>
         </div>
       </header>
 
-      {/* Main Split-Pane Auth Layout */}
-      <main className="flex-1 flex items-center justify-center px-6 py-10">
-        <div className="max-w-[1100px] w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Left Column: Context, Security Guarantees & 1-Click RBAC Demo Roles */}
-          <div className="lg:col-span-5 space-y-6">
-            <div className="space-y-3">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-border)] bg-[var(--accent-bg)] px-3 py-1 text-[12px] font-mono text-[var(--accent)]">
-                <Lock className="h-3.5 w-3.5" />
-                PostgreSQL RBAC · HttpOnly JWT + Google OAuth2
-              </div>
-              <h1 className="text-[28px] font-bold tracking-tight text-[var(--text)] leading-tight">
-                {mode === "signin"
-                  ? "Sign in to Command Center"
-                  : "Create your Operator Account"}
+      {/* Main Split-Pane Auth Layout (form first on mobile) */}
+      <main className="relative z-10 flex-1 flex items-center justify-center px-6 sm:px-10 py-8 lg:py-12">
+        <div className="max-w-[1160px] w-full grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+          {/* Left Column: Headline, Subtext, Demo Accounts, Collapsible Technical Details */}
+          <motion.div
+            className="order-2 lg:order-1 lg:col-span-6 space-y-6"
+            initial={reducedMotion ? false : { opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <div className="space-y-2.5">
+              <h1 className="font-[family-name:var(--font-serif)] text-[34px] sm:text-[42px] lg:text-[46px] font-medium leading-[1.1] tracking-[-0.015em]">
+                <HeroHeadline
+                  text={mode === "signin" ? "Sign in to your" : "Create your"}
+                  as="span"
+                  pointerRef={pointerRef}
+                  reducedMotion={reducedMotion}
+                  className="text-[#f5f2eb]"
+                />{" "}
+                <HeroHeadline
+                  text={mode === "signin" ? "Control Room" : "Operator Account"}
+                  as="span"
+                  pointerRef={pointerRef}
+                  reducedMotion={reducedMotion}
+                  letterClassName="bg-gradient-to-r from-[#f0dbb2] via-[#d4a24f] to-[#be8d42] bg-clip-text text-transparent"
+                />
               </h1>
-              <p className="text-[14px] leading-relaxed text-[var(--text-muted)]">
-                Access the Kolapata Pay incident mesh with role-enforced permissions across
-                Gemini AI investigations, GitOps remediation approvals, and post-incident reviews.
+              <div className="text-[11px] font-mono text-[#768c81]">
+                Technical name: {mode === "signin" ? "Command Center" : "RBAC Operator Registration"}
+              </div>
+              <p className="text-[15px] leading-[1.65] text-[#9eb1a7] max-w-[48ch]">
+                Log in to see and manage problems in Kolapata Pay. What you can see and do
+                depends on your role.
               </p>
             </div>
 
             {user && (
-              <div className="ops-card p-4 border-[var(--accent-border)] bg-[var(--accent-bg)] flex items-center justify-between gap-3">
+              <div className="rounded-2xl border border-[#d4a24f]/35 bg-[#13241e]/80 backdrop-blur-md p-4 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <ShieldCheck className="h-5 w-5 text-[var(--accent)] shrink-0" />
+                  <ShieldCheck className="h-5 w-5 text-[#d4a24f] shrink-0" />
                   <div className="min-w-0">
-                    <div className="text-[13.5px] font-semibold text-[var(--text)] truncate">
+                    <div className="text-[13.5px] font-semibold text-[#f5f2eb] truncate">
                       {user.display_name}
                     </div>
-                    <div className="text-[12px] font-mono text-[var(--text-muted)] truncate">
+                    <div className="text-[12px] font-mono text-[#8ca398] truncate">
                       {user.uiRole} · Active session
                     </div>
                   </div>
@@ -279,58 +361,88 @@ function AuthPageInner() {
                 <button
                   type="button"
                   onClick={() => signOut()}
-                  className="ops-btn h-8 px-3 text-[12px] shrink-0"
+                  className="rounded-full border border-white/15 bg-[#0b1512]/70 hover:border-[#d4a24f]/50 px-3.5 py-1.5 text-[12px] font-medium text-[#f5f2eb] shrink-0 transition-colors cursor-pointer"
                 >
                   Sign Out
                 </button>
               </div>
             )}
 
-            {/* Quick RBAC Demo Accounts */}
-            <div className="ops-card p-5 space-y-3">
-              <div className="flex items-center justify-between border-b border-[var(--border)] pb-2.5">
-                <h2 className="text-[14px] font-semibold text-[var(--text)]">
-                  {t("auth.quickDemoTitle")}
-                </h2>
-                <span className="text-[11px] font-mono text-[var(--text-muted)]">
-                  1-Click Sign In
-                </span>
+            {/* Demo Accounts Glass Card */}
+            <div className="rounded-2xl border border-[#d4a24f]/25 bg-[#101e19]/75 backdrop-blur-xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.4)]">
+              <div className="px-5 py-4 border-b border-white/[0.08] space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-[15px] font-semibold text-[#f5f2eb]">
+                    Try it with a demo account
+                  </h2>
+                  <span className="text-[10.5px] font-mono text-[#768c81]">
+                    Seeded RBAC Demo Accounts
+                  </span>
+                </div>
+                <p className="text-[12.5px] leading-relaxed text-[#8ca398]">
+                  One click to sign in. Tip: try Service owner to see what happens when someone
+                  without permission tries to make a change. The system politely refuses.
+                </p>
               </div>
-              <p className="text-[12.5px] text-[var(--text-muted)]">
-                {t("auth.quickDemoNote")}
-              </p>
 
-              <div className="space-y-2">
+              <div className="divide-y divide-white/[0.08]">
                 {DEMO_USERS.map((demo) => (
                   <button
                     key={demo.email}
                     type="button"
                     disabled={busy}
                     onClick={() => handleQuickDemo(demo)}
-                    className="w-full text-left rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] hover:border-[var(--accent-border)] hover:bg-[var(--accent-bg)] transition-colors p-3 flex items-center justify-between gap-3"
+                    className="w-full text-left px-5 py-3.5 flex items-center justify-between gap-3 transition-colors hover:bg-[#d4a24f]/[0.07] focus-visible:outline-none focus-visible:bg-[#d4a24f]/10 cursor-pointer disabled:opacity-60"
                   >
                     <div className="min-w-0">
-                      <div className="text-[13.5px] font-semibold text-[var(--text)]">
-                        {demo.role}
+                      <div className="flex flex-wrap items-baseline gap-x-2">
+                        <span className="text-[14px] font-semibold text-[#f5f2eb]">
+                          {demo.plainRole}
+                        </span>
+                        <span className="text-[11px] font-mono text-[#768c81]">
+                          ({demo.role})
+                        </span>
                       </div>
-                      <div className="text-[12px] font-mono text-[var(--text-muted)] truncate">
+                      <div className="text-[12.5px] font-mono text-[#8ca398] truncate mt-0.5">
                         {demo.email}
                       </div>
                     </div>
-                    <span className="ops-chip ops-chip-neutral text-[11.5px] shrink-0">
+                    <span className="text-[13px] font-medium text-[#e9cfa0] shrink-0">
                       Sign In →
                     </span>
                   </button>
                 ))}
               </div>
             </div>
-          </div>
 
-          {/* Right Column: Primary Unified Auth Card */}
-          <div className="lg:col-span-7">
-            <div className="ops-card p-6 sm:p-7 space-y-5 border-[var(--border-strong)]">
-              {/* Segmented Sign In / Create Account Switcher */}
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-[12px] border border-[var(--border)] bg-[var(--glass)]">
+            {/* Collapsed-by-default Technical Details for engineers */}
+            <details className="group rounded-xl border border-white/[0.08] bg-[#0d1915]/60 px-4 py-2.5 text-[12px] text-[#8ca398]">
+              <summary className="flex items-center justify-between cursor-pointer select-none list-none text-[#8ca398] hover:text-[#c5cfc9] transition-colors">
+                <span className="inline-flex items-center gap-2 font-mono text-[11.5px]">
+                  <Lock className="h-3.5 w-3.5 text-[#d4a24f]/80" />
+                  Technical details
+                </span>
+                <ChevronDown className="h-3.5 w-3.5 transition-transform duration-200 group-open:rotate-180" />
+              </summary>
+              <div className="pt-2.5 mt-2 border-t border-white/[0.06] space-y-1.5 font-mono text-[11px] text-[#768c81]">
+                <div>Auth stack: PostgreSQL RBAC · HttpOnly JWT + Google OAuth2</div>
+                <div>
+                  Custom Google OAuth2 supported via GOOGLE_CLIENT_ID &amp; GOOGLE_CLIENT_SECRET in .env.
+                </div>
+              </div>
+            </details>
+          </motion.div>
+
+          {/* Right Column: Glassmorphism Auth Card */}
+          <motion.div
+            className="order-1 lg:order-2 lg:col-span-6"
+            initial={reducedMotion ? false : { opacity: 0, y: 20, scale: 0.985 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.6, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <div className="rounded-2xl border border-[#d4a24f]/30 bg-[#101c18]/76 backdrop-blur-xl p-6 sm:p-8 space-y-5 shadow-[0_28px_70px_rgba(0,0,0,0.58)]">
+              {/* Segmented Sign In / Create Account Toggle */}
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl border border-white/10 bg-[#0b1512]/70">
                 <button
                   type="button"
                   onClick={() => {
@@ -339,14 +451,13 @@ function AuthPageInner() {
                     setSuccessMsg(null);
                   }}
                   className={cn(
-                    "h-10 rounded-[9px] text-[13.5px] font-semibold flex items-center justify-center gap-2 transition-colors",
+                    "h-10 rounded-lg text-[13.5px] font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4a24f]",
                     mode === "signin"
-                      ? "bg-[var(--accent)] text-white shadow-sm"
-                      : "text-[var(--text-muted)] hover:text-[var(--text)]"
+                      ? "bg-[#d4a24f] text-[#0b1512] shadow-sm"
+                      : "text-[#8ca398] hover:text-[#f5f2eb]"
                   )}
                 >
-                  <LogIn className="h-4 w-4" />
-                  {t("auth.tabSignIn")}
+                  Sign In
                 </button>
                 <button
                   type="button"
@@ -359,156 +470,188 @@ function AuthPageInner() {
                     setSuccessMsg(null);
                   }}
                   className={cn(
-                    "h-10 rounded-[9px] text-[13.5px] font-semibold flex items-center justify-center gap-2 transition-colors",
+                    "h-10 rounded-lg text-[13.5px] font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4a24f]",
                     mode === "signup"
-                      ? "bg-[var(--accent)] text-white shadow-sm"
-                      : "text-[var(--text-muted)] hover:text-[var(--text)]"
+                      ? "bg-[#d4a24f] text-[#0b1512] shadow-sm"
+                      : "text-[#8ca398] hover:text-[#f5f2eb]"
                   )}
                 >
-                  <UserPlus className="h-4 w-4" />
-                  {t("auth.tabSignUp")}
+                  Create Account
                 </button>
               </div>
 
               {errorMsg && (
-                <div className="rounded-[10px] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-[13.5px] text-[var(--danger)]">
+                <div
+                  role="alert"
+                  className="rounded-xl border border-[#e08b82]/35 bg-[#e08b82]/10 px-4 py-3 text-[13.5px] text-[#f3b5ae]"
+                >
                   {errorMsg}
                 </div>
               )}
 
               {successMsg && (
-                <div className="rounded-[10px] border border-[var(--ok-border)] bg-[var(--ok-bg)] px-4 py-3 text-[13.5px] text-[var(--ok)]">
+                <div
+                  role="status"
+                  className="rounded-xl border border-[#8fc788]/35 bg-[#8fc788]/10 px-4 py-3 text-[13.5px] text-[#b4e3ae]"
+                >
                   {successMsg}
                 </div>
               )}
 
-              {/* Google OAuth CTA */}
-              <div className="space-y-2">
+              {/* Google OAuth Pill Button */}
+              <div>
                 <button
                   type="button"
                   onClick={handleGoogleContinue}
-                  className="ops-btn w-full justify-center h-11 font-medium text-[14px]"
+                  className="w-full h-11 rounded-full border border-white/15 bg-[#15241f]/75 hover:bg-[#1b2e27] hover:border-[#d4a24f]/45 flex items-center justify-center gap-2.5 text-[14px] font-medium text-[#f5f2eb] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4a24f]"
                 >
                   <GoogleIcon />
                   <span>Continue with Google</span>
-                 
                 </button>
-                <p className="text-[12px] text-[var(--text-muted)] text-center">
-                  {googleStatus?.configured
-                    ? `Assigns "${selectedRole}" on first Google sign-in.`
-                    : "Custom Google OAuth2 supported via GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in .env."}
-                </p>
+                {googleStatus?.configured && (
+                  <p className="mt-2 text-[11.5px] text-[#8ca398] text-center">
+                    Assigns &ldquo;{activeRoleOption?.plainLabel ?? selectedRole}&rdquo; on first Google sign-in.
+                  </p>
+                )}
               </div>
 
               <div className="relative flex items-center">
-                <div className="flex-grow border-t border-[var(--border)]" />
-                <span className="mx-3 text-[11.5px] uppercase tracking-wider text-[var(--text-muted)]">
-                  or continue with email
+                <div className="flex-grow border-t border-white/10" />
+                <span className="mx-3 text-[11px] font-mono uppercase tracking-[0.12em] text-[#7e958a]">
+                  OR USE YOUR EMAIL
                 </span>
-                <div className="flex-grow border-t border-[var(--border)]" />
+                <div className="flex-grow border-t border-white/10" />
               </div>
 
               {/* Manual Email / Password / Role Form */}
               <form onSubmit={handleSubmit} className="space-y-4">
                 {mode === "signup" && (
-                  <label className="block space-y-1.5">
-                    <span className="micro-label">{t("auth.displayName")}</span>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="auth-display-name"
+                      className="block text-[11px] font-mono uppercase tracking-[0.1em] text-[#8ca398]"
+                    >
+                      YOUR NAME
+                    </label>
                     <input
+                      id="auth-display-name"
                       type="text"
                       required
                       minLength={2}
                       placeholder="e.g. Rafiq Ahmed"
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
-                      className="w-full px-3.5 h-10 text-[14px]"
+                      className="w-full rounded-xl border border-white/15 bg-[#0b1512]/80 px-3.5 h-11 text-[14px] text-[#f5f2eb] placeholder:text-[#5c7267] focus:outline-none focus:border-[#d4a24f] focus:ring-2 focus:ring-[#d4a24f]/25 transition-all"
                     />
-                  </label>
+                  </div>
                 )}
 
-                <label className="block space-y-1.5">
-                  <span className="micro-label">{t("auth.email")}</span>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="auth-email"
+                    className="block text-[11px] font-mono uppercase tracking-[0.1em] text-[#8ca398]"
+                  >
+                    WORK EMAIL
+                  </label>
                   <input
+                    id="auth-email"
                     type="email"
                     required
                     placeholder="operator@kolapatapay.demo"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3.5 h-10 text-[14px] font-mono"
+                    className="w-full rounded-xl border border-white/15 bg-[#0b1512]/80 px-3.5 h-11 text-[14px] font-mono text-[#f5f2eb] placeholder:text-[#5c7267] focus:outline-none focus:border-[#d4a24f] focus:ring-2 focus:ring-[#d4a24f]/25 transition-all"
                   />
-                </label>
+                </div>
 
                 {mode === "signup" && (
                   <div className="space-y-1.5">
-                    <label className="block space-y-1.5">
-                      <span className="micro-label">{t("auth.role")}</span>
-                      <select
-                        value={selectedRole}
-                        onChange={(e) => setSelectedRole(e.target.value)}
-                        className="w-full px-3 h-10 text-[14px]"
-                      >
-                        {ROLE_OPTIONS.map((r) => (
-                          <option key={r.value} value={r.value}>
-                            {r.value}
-                          </option>
-                        ))}
-                      </select>
+                    <label
+                      htmlFor="auth-role"
+                      className="block text-[11px] font-mono uppercase tracking-[0.1em] text-[#8ca398]"
+                    >
+                      YOUR ROLE IN THE TEAM
                     </label>
-                    <p className="text-[12px] text-[var(--text-muted)]">{activeRoleDesc}</p>
+                    <select
+                      id="auth-role"
+                      value={selectedRole}
+                      onChange={(e) => setSelectedRole(e.target.value)}
+                      className="w-full rounded-xl border border-white/15 bg-[#0b1512]/90 px-3.5 h-11 text-[14px] text-[#f5f2eb] focus:outline-none focus:border-[#d4a24f] focus:ring-2 focus:ring-[#d4a24f]/25 transition-all"
+                    >
+                      {ROLE_OPTIONS.map((r) => (
+                        <option key={r.value} value={r.value}>
+                          {r.plainLabel} ({r.value})
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-[12px] text-[#8ca398]">{activeRoleOption?.summary}</p>
                   </div>
                 )}
 
-                <label className="block space-y-1.5">
-                  <span className="micro-label">{t("auth.password")}</span>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="auth-password"
+                    className="block text-[11px] font-mono uppercase tracking-[0.1em] text-[#8ca398]"
+                  >
+                    PASSWORD
+                  </label>
                   <div className="relative">
                     <input
+                      id="auth-password"
                       type={showPassword ? "text" : "password"}
                       required
                       minLength={mode === "signup" ? 8 : 1}
-                      placeholder={mode === "signup" ? "Min 8 characters" : "Enter password"}
+                      placeholder={mode === "signup" ? "At least 8 characters" : "Enter password"}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="w-full pl-3.5 pr-10 h-10 text-[14px]"
+                      className="w-full rounded-xl border border-white/15 bg-[#0b1512]/80 pl-3.5 pr-10 h-11 text-[14px] text-[#f5f2eb] placeholder:text-[#5c7267] focus:outline-none focus:border-[#d4a24f] focus:ring-2 focus:ring-[#d4a24f]/25 transition-all"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
                       aria-label={showPassword ? "Hide password" : "Show password"}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text)]"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#d4a24f]/75 hover:text-[#e9cfa0] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4a24f] rounded"
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
                   </div>
-                </label>
+                </div>
 
                 {mode === "signup" && (
-                  <label className="block space-y-1.5">
-                    <span className="micro-label">{t("auth.confirmPassword")}</span>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="auth-confirm-password"
+                      className="block text-[11px] font-mono uppercase tracking-[0.1em] text-[#8ca398]"
+                    >
+                      CONFIRM PASSWORD
+                    </label>
                     <input
+                      id="auth-confirm-password"
                       type={showPassword ? "text" : "password"}
                       required
                       minLength={8}
-                      placeholder="Re-enter password"
+                      placeholder="Type your password again"
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
-                      className="w-full px-3.5 h-10 text-[14px]"
+                      className="w-full rounded-xl border border-white/15 bg-[#0b1512]/80 px-3.5 h-11 text-[14px] text-[#f5f2eb] placeholder:text-[#5c7267] focus:outline-none focus:border-[#d4a24f] focus:ring-2 focus:ring-[#d4a24f]/25 transition-all"
                     />
-                  </label>
+                  </div>
                 )}
 
                 <button
                   type="submit"
                   disabled={busy}
-                  className="ops-btn ops-btn-primary w-full justify-center h-11 text-[14.5px] font-semibold"
+                  className="w-full h-11 rounded-xl bg-[#d4a24f] hover:bg-[#e0af5d] active:scale-[0.99] text-[14.5px] font-semibold text-[#0b1512] shadow-[0_8px_28px_rgba(212,162,79,0.28)] transition-all cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0dbb2]"
                 >
                   {busy
-                    ? "Authenticating..."
+                    ? "Signing you in…"
                     : mode === "signin"
-                    ? t("auth.submitSignIn")
-                    : t("auth.submitSignUp")}
+                    ? "Sign In to Dashboard"
+                    : "Create My Account"}
                 </button>
               </form>
             </div>
-          </div>
+          </motion.div>
         </div>
       </main>
     </div>
@@ -519,8 +662,8 @@ export default function AuthPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen flex items-center justify-center p-6 text-[14px] text-[var(--text-muted)]">
-          Loading authentication...
+        <div className="min-h-screen flex items-center justify-center bg-[#0b1512] text-[14px] text-[#8ca398]">
+          Loading sign-in page…
         </div>
       }
     >
