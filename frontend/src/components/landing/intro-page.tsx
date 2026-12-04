@@ -135,12 +135,12 @@ export function IntroPage() {
                 >
                   Open Dashboard
                 </Link>
-                <Link
-                  href="/scenarios"
+                <a
+                  href="#architecture"
                   className="inline-flex items-center justify-center rounded-[10px] border border-white/15 bg-[#15241f]/75 hover:bg-[#1b2e27]/90 hover:border-[#d4a24f]/40 px-6 h-11 text-[14.5px] font-medium text-[#e8edea] backdrop-blur-md transition-all duration-200"
                 >
-                  Try Sample Problems
-                </Link>
+                  How it works
+                </a>
               </motion.div>
             </motion.div>
 

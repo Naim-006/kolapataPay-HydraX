@@ -47,33 +47,6 @@ const ROLE_OPTIONS = [
   },
 ];
 
-const DEMO_USERS = [
-  {
-    email: "sre@kolapatapay.demo",
-    password: "ChaBagan!SRE2026",
-    role: "SRE On-Call",
-    plainRole: "On-call engineer",
-  },
-  {
-    email: "platform@kolapatapay.demo",
-    password: "ChaBagan!Plat2026",
-    role: "Platform Engineer (Mesh/GitOps)",
-    plainRole: "Platform engineer",
-  },
-  {
-    email: "owner@kolapatapay.demo",
-    password: "ChaBagan!Owner2026",
-    role: "Service Owner",
-    plainRole: "Service owner",
-  },
-  {
-    email: "manager@kolapatapay.demo",
-    password: "ChaBagan!Mgr2026",
-    role: "Engineering Manager",
-    plainRole: "Engineering manager",
-  },
-];
-
 function GoogleIcon() {
   return (
     <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -239,26 +212,6 @@ function AuthPageInner() {
     }
   };
 
-  const handleQuickDemo = async (demo: (typeof DEMO_USERS)[number]) => {
-    setErrorMsg(null);
-    setSuccessMsg(null);
-    setBusy(true);
-    try {
-      const signedIn = await signIn(demo.email, demo.password);
-      setSuccessMsg(`Signed in as ${signedIn.display_name}. Opening dashboard…`);
-      router.push("/");
-    } catch (err) {
-      setErrorMsg(
-        toFriendlyAuthError(
-          err,
-          "Demo sign-in couldn't reach the server. Please make sure the service is running."
-        )
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleGoogleContinue = () => {
     setErrorMsg(null);
     if (!googleStatus?.configured) {
@@ -379,39 +332,6 @@ function AuthPageInner() {
                 </button>
               </div>
             )}
-
-            {/* Demo Accounts Glass Card */}
-            <div className="rounded-2xl border border-[#d4a24f]/25 bg-[#101e19]/75 backdrop-blur-xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.4)]">
-              <div className="px-5 py-3.5 border-b border-white/[0.08]">
-                <h2 className="text-[15px] font-semibold text-[#f5f2eb]">
-                  Try it with a demo account
-                </h2>
-              </div>
-
-              <div className="divide-y divide-white/[0.08]">
-                {DEMO_USERS.map((demo) => (
-                  <button
-                    key={demo.email}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleQuickDemo(demo)}
-                    className="w-full text-left px-5 py-3.5 flex items-center justify-between gap-3 transition-colors hover:bg-[#d4a24f]/[0.07] focus-visible:outline-none focus-visible:bg-[#d4a24f]/10 cursor-pointer disabled:opacity-60"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-[14px] font-semibold text-[#f5f2eb]">
-                        {demo.plainRole}
-                      </div>
-                      <div className="text-[12.5px] font-mono text-[#8ca398] truncate mt-0.5">
-                        {demo.email}
-                      </div>
-                    </div>
-                    <span className="text-[13px] font-medium text-[#e9cfa0] shrink-0">
-                      Sign In →
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
           </motion.div>
 
           {/* Right Column: Glassmorphism Auth Card */}
