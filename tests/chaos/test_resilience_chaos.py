@@ -11,6 +11,9 @@ from fastapi.testclient import TestClient
 from backend.adapters.reasoning import LLMAdapter
 from backend.adapters.resilience import Bulkhead, BulkheadFullError, CircuitBreaker, CircuitBreakerPolicy, CircuitState, RetryBudget
 from backend.adapters.telemetry.live import LiveTelemetryUnavailableError, PrometheusMetricsAdapter
+from backend.auth.dependencies import AuthenticatedUser, get_current_user
+from backend.auth.rbac import PERMISSION_MATRIX
+from backend.domain.models import Role
 from backend.entrypoints.api import create_app
 from backend.observability import init_platform_observability
 
@@ -89,8 +92,20 @@ def test_agent_router_kill_switch_autonomy_budgets_and_metrics() -> None:
     assert r_metrics.status_code == 200
     assert "chabagan_dead_mans_switch" in r_metrics.text
 
+    # Unauthenticated caller must receive 401
+    r_unauth = client.post("/agent/kill-switch", json={"active": True, "reason": "Unauthorized check"})
+    assert r_unauth.status_code == 401
+
+    app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+        user_id=uuid4(),
+        email="sre@kolapatapay.demo",
+        display_name="Amina Rahman (SRE)",
+        role=Role.SRE_ON_CALL,
+        permissions=PERMISSION_MATRIX[Role.SRE_ON_CALL],
+    )
+
     # Activate kill switch
-    r_ks = client.post("/agent/kill-switch", json={"active": True, "reason": "Chaos drill"}, headers={"X-Demo-Role": "SRE On-Call"})
+    r_ks = client.post("/agent/kill-switch", json={"active": True, "reason": "Chaos drill"})
     assert r_ks.status_code == 200
     assert r_ks.json()["effective_default_autonomy"] == "L0"
 
@@ -99,7 +114,6 @@ def test_agent_router_kill_switch_autonomy_budgets_and_metrics() -> None:
     r_run = client.post(
         f"/incidents/{inc_id}/agent/run",
         json={"reasoning_mode": "rules", "service": "payments-api", "fixture_path": "fixtures/corrected/scenario-A.compact.json"},
-        headers={"X-Demo-Role": "SRE On-Call"},
     )
     assert r_run.status_code == 200
     body = r_run.json()
@@ -107,6 +121,6 @@ def test_agent_router_kill_switch_autonomy_budgets_and_metrics() -> None:
     assert body["status"] == "COMPLETED"
 
     # Trajectory persisted
-    r_traj = client.get(f"/incidents/{inc_id}/trajectory", headers={"X-Demo-Role": "SRE On-Call"})
+    r_traj = client.get(f"/incidents/{inc_id}/trajectory")
     assert r_traj.status_code == 200
     assert r_traj.json()["total_steps"] == body["total_steps"]
