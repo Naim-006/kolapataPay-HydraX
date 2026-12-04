@@ -1,0 +1,10 @@
+# Managed by Cha-Bagan Ops AI GitOps integration
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: payments-api-dest-rule
+  annotations:
+    chabagan.ops/author: "ci-gitops"
+    chabagan.ops/updated-at: "2026-12-04T23:22:12.435258+00:00"
+spec:
+  maxConnections: 20  # previous: 200
