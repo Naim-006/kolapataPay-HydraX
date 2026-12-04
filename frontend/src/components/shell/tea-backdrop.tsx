@@ -119,6 +119,141 @@ function SingleTeaLeaf({ className }: { className?: string }) {
   );
 }
 
+function SoftLeafCluster({
+  className,
+  blurred = false,
+}: {
+  className?: string;
+  blurred?: boolean;
+}) {
+  return (
+    <svg
+      viewBox="0 0 280 260"
+      fill="none"
+      aria-hidden="true"
+      style={blurred ? { filter: "blur(0.4px)" } : undefined}
+      className={className}
+    >
+      {/* Overlapping soft botanical tea leaves (flat fill, curved short stems) */}
+      <path
+        d="M150 230 C142 184, 152 134, 182 88 C196 122, 198 168, 174 214 C166 226, 158 232, 150 230 Z"
+        fill="currentColor"
+      />
+      <path
+        d="M156 224 C156 178, 165 138, 181 98"
+        stroke="var(--bg)"
+        strokeOpacity="0.28"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      <path
+        d="M148 228 C110 206, 78 170, 56 126 C98 130, 134 154, 156 198 C160 210, 156 222, 148 228 Z"
+        fill="currentColor"
+        opacity="0.88"
+      />
+      <path
+        d="M146 222 C118 192, 90 162, 66 134"
+        stroke="var(--bg)"
+        strokeOpacity="0.28"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      <path
+        d="M168 232 C196 206, 228 182, 260 172 C242 204, 214 226, 178 234 Z"
+        fill="currentColor"
+        opacity="0.82"
+      />
+      <path
+        d="M174 230 C202 212, 228 194, 250 178"
+        stroke="var(--bg)"
+        strokeOpacity="0.25"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
+      <path
+        d="M132 182 C112 138, 108 94, 122 52 C142 86, 150 128, 142 174 Z"
+        fill="currentColor"
+        opacity="0.72"
+      />
+    </svg>
+  );
+}
+
+export function SoftSidebarSprig({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 180 180"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+    >
+      {/* Curved delicate stem */}
+      <path
+        d="M66 168 C70 132, 82 98, 100 66"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        opacity="0.75"
+      />
+      {/* Apical bud */}
+      <path
+        d="M99 68 C94 48, 99 28, 110 14 C116 32, 114 52, 99 68 Z"
+        fill="currentColor"
+      />
+      {/* Left leaf */}
+      <path
+        d="M84 106 C58 92, 36 70, 22 46 C48 48, 72 64, 88 92 Z"
+        fill="currentColor"
+      />
+      <path
+        d="M82 102 C62 84, 44 66, 28 50"
+        stroke="var(--bg)"
+        strokeOpacity="0.3"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+      />
+      {/* Right leaf */}
+      <path
+        d="M78 124 C104 114, 134 98, 158 76 C144 104, 118 124, 82 128 Z"
+        fill="currentColor"
+      />
+      <path
+        d="M82 124 C108 112, 130 98, 150 82"
+        stroke="var(--bg)"
+        strokeOpacity="0.3"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+export function TinyTeaSprig({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 28 28"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+    >
+      <path
+        d="M11 24 C12 18, 14 12, 17 6"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+      <path
+        d="M12 16 C7 14, 4 10, 3 6 C7 6, 11 9, 13 14 Z"
+        fill="currentColor"
+      />
+      <path
+        d="M14 14 C18 11, 22 9, 25 8 C23 12, 19 15, 14 16 Z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
 export function TeaBackdrop() {
   return (
     <div
@@ -140,14 +275,14 @@ export function TeaBackdrop() {
       <SingleTeaLeaf className="tea-dark-only tea-drift fixed bottom-36 left-28 w-[64px] h-[86px] rotate-[46deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]" />
       <SingleTeaLeaf className="tea-dark-only tea-drift-alt fixed bottom-24 right-48 w-[58px] h-[78px] rotate-[-64deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]" />
 
-      {/* Light theme backdrop: visible static sprigs at top-right and bottom-left of viewport */}
-      <TeaSprig
-        midribOpacity={0.35}
-        className="tea-light-only fixed -top-6 -right-4 w-[340px] h-[410px] rotate-[-146deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]"
+      {/* Light theme backdrop: watercolor-soft corner leaf clusters only (no long stems across tables) */}
+      <SoftLeafCluster
+        blurred
+        className="tea-light-only fixed -bottom-10 -right-8 w-[300px] h-[280px] text-[#5F8F58] opacity-[0.14]"
       />
-      <TeaSprig
-        midribOpacity={0.35}
-        className="tea-light-only fixed -bottom-10 left-[210px] w-[300px] h-[365px] rotate-[24deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]"
+      <SoftLeafCluster
+        blurred
+        className="tea-light-only fixed -top-8 -right-8 w-[190px] h-[176px] rotate-[165deg] text-[#5F8F58] opacity-[0.10]"
       />
     </div>
   );

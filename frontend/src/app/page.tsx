@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { BSTTime } from "@/components/shared/bst-time";
 import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 import { StatusBadge } from "@/components/shared/status-badge";
-import { TeaSprig } from "@/components/shell/tea-backdrop";
+import { TinyTeaSprig } from "@/components/shell/tea-backdrop";
 import {
   EmptyState,
   ErrorBanner,
@@ -54,7 +54,7 @@ export default function OverviewPage() {
         </div>
 
         {/* View State Inspector */}
-        <div className="h-10 flex items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] px-3 shrink-0">
+        <div className="ops-viewstate-control h-10 flex items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] px-3 shrink-0">
           <span className="micro-label whitespace-nowrap">{t("overview.viewState")}</span>
           <select
             aria-label="Preview view state"
@@ -189,7 +189,14 @@ export default function OverviewPage() {
                         </span>
                       </td>
                       <td className="px-4 text-right text-[14.5px] tabular-nums whitespace-nowrap">
-                        <span className="ops-inc-emphasis text-[var(--text)]">
+                        <span
+                          className={cn(
+                            "ops-inc-emphasis text-[var(--text)]",
+                            inc.userVisibleErrorRate !== null &&
+                              inc.userVisibleErrorRate > 0.1 &&
+                              "ops-edge-failing-pill"
+                          )}
+                        >
                           {inc.userVisibleErrorRate !== null
                             ? `${inc.userVisibleErrorRate.toFixed(2)}%`
                             : "unavailable"}
@@ -221,7 +228,11 @@ export default function OverviewPage() {
           </section>
 
           {/* Section 2: Per-Service SLI, Exclusions & Error Budget */}
-          <section className="space-y-3">
+          <section className="relative space-y-3">
+            <TinyTeaSprig
+              aria-hidden="true"
+              className="tea-light-only pointer-events-none select-none absolute top-14 -left-7 w-6 h-6 text-[#5F8F58] opacity-[0.35]"
+            />
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="section-title">{t("overview.sliSectionTitle")}</h2>
@@ -232,15 +243,16 @@ export default function OverviewPage() {
               <div
                 role="group"
                 aria-label="Filter services by path"
-                className="ops-glass inline-flex items-center rounded-[12px] p-1 gap-1"
+                className="ops-glass ops-segment-wrap inline-flex items-center rounded-[12px] p-1 gap-1"
               >
                 {(["all", "edge", "off_edge"] as const).map((f) => (
                   <button
                     key={f}
                     type="button"
+                    data-active={pathFilter === f ? "true" : undefined}
                     onClick={() => setPathFilter(f)}
                     className={cn(
-                      "rounded-[8px] px-3 py-1.5 text-[13.5px] font-medium whitespace-nowrap border transition-colors",
+                      "ops-segment-btn rounded-[8px] px-3 py-1.5 text-[13.5px] font-medium whitespace-nowrap border transition-colors",
                       pathFilter === f
                         ? "bg-[var(--accent-bg)] text-[var(--accent)] border-[var(--accent-border)]"
                         : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]"
@@ -454,27 +466,22 @@ export default function OverviewPage() {
 
                         {/* Expanded Exclusions Breakdown */}
                         {isExpanded && hasExclusions && (
-                          <tr className="bg-[var(--glass-strong)] hover:!bg-[var(--glass-strong)]">
+                          <tr className="ops-exclusion-row bg-[var(--glass-strong)] hover:!bg-[var(--glass-strong)]">
                             <td
                               colSpan={showProvenanceCol ? 9 : 8}
                               className="p-0 h-auto border-l-[3px] border-l-[var(--accent)]"
                             >
-                              <div className="relative overflow-hidden px-6 py-4 space-y-3">
-                                <TeaSprig
-                                  aria-hidden="true"
-                                  midribOpacity={0.35}
-                                  className="tea-light-only pointer-events-none select-none absolute -bottom-6 -right-4 w-[148px] h-[182px] rotate-[-24deg] text-[var(--accent)] opacity-[0.16] z-0"
-                                />
-                                <div className="relative z-10 micro-label">
+                              <div className="px-6 py-4 space-y-3">
+                                <div className="micro-label">
                                   {t("overview.exclusions.heading")} {svc.name} (
                                   {svc.requestsUserVisible.toLocaleString()} user-visible /{" "}
                                   {svc.requestsTotal.toLocaleString()} total)
                                 </div>
-                                <div className="relative z-10 grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))]">
+                                <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))]">
                                   {svc.exclusions.map((ex) => (
                                     <div
                                       key={ex.rule}
-                                      className="rounded-[12px] border border-[var(--border)] bg-[var(--glass)] p-4 flex flex-col justify-between"
+                                      className="ops-exclusion-card rounded-[12px] border border-[var(--border)] bg-[var(--glass)] p-4 flex flex-col justify-between"
                                     >
                                       <div>
                                         <div className="flex items-center justify-between gap-2">
@@ -496,7 +503,14 @@ export default function OverviewPage() {
                                         <span className="text-[var(--text-muted)]">
                                           {t("overview.exclusions.sliWithout")}
                                         </span>
-                                        <span className="text-[14.5px] tabular-nums font-semibold text-[var(--text)]">
+                                        <span
+                                          className={cn(
+                                            "text-[14.5px] tabular-nums font-semibold text-[var(--text)]",
+                                            ex.sliWithoutExclusion < svc.objective
+                                              ? "ops-sli-danger"
+                                              : "ops-sli-ok"
+                                          )}
+                                        >
                                           {ex.sliWithoutExclusion.toFixed(2)}%
                                         </span>
                                       </div>

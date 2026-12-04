@@ -20,7 +20,7 @@ import { RoleSchema, type Role } from "@/lib/schemas";
 import { cn } from "@/lib/utils";
 import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 import { StatusBadge } from "@/components/shared/status-badge";
-import { TeaBackdrop, TeaSprig } from "@/components/shell/tea-backdrop";
+import { TeaBackdrop, SoftSidebarSprig } from "@/components/shell/tea-backdrop";
 
 const NAV_ITEMS: {
   href: string;
@@ -100,9 +100,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           aria-hidden="true"
           className="tea-light-only pointer-events-none select-none absolute inset-0 overflow-hidden rounded-[inherit] z-0"
         >
-          <TeaSprig
-            midribOpacity={0.35}
-            className="absolute bottom-[126px] -left-4 w-[114px] h-[138px] rotate-[16deg] text-[var(--accent)] opacity-[0.16]"
+          <SoftSidebarSprig
+            className="absolute bottom-[120px] -left-2 w-[150px] h-[160px] text-[#5F8F58] opacity-[0.20]"
           />
         </div>
         <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden rounded-[inherit] flex flex-col justify-between">
@@ -153,11 +152,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <Icon className="h-[18px] w-[18px] shrink-0" />
                     <span className="truncate">{label}</span>
                   </span>
-                  {item.matchPrefix === "/incidents" && openIncidents.length > 0 && (
-                    <span className="ops-chip ops-chip-neutral tabular-nums px-2">
-                      {openIncidents.length}
-                    </span>
-                  )}
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    {item.matchPrefix === "/incidents" && openIncidents.length > 0 && (
+                      <span className="ops-chip ops-chip-neutral ops-nav-count tabular-nums px-2">
+                        {openIncidents.length}
+                      </span>
+                    )}
+                    {isActive && (
+                      <TeaLeafMark className="tea-light-only ops-nav-active-leaf h-4 w-4 shrink-0 text-[#3F6B3A]" />
+                    )}
+                  </span>
                 </Link>
               );
             })}
@@ -227,7 +231,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="relative z-10 flex-1 min-w-0 flex flex-col">
         {/* Floating Glass Top Bar */}
         <div className="px-8 pt-4 max-w-[1440px] w-full mx-auto">
-          <header className="ops-glass ops-glass-textured rounded-[16px] min-h-[56px] px-4 py-2 flex flex-wrap min-[880px]:flex-nowrap items-center justify-between gap-3 min-[880px]:gap-4">
+          <header className="ops-topbar ops-glass ops-glass-textured rounded-[16px] min-h-[56px] px-4 py-2 flex flex-wrap min-[880px]:flex-nowrap items-center justify-between gap-3 min-[880px]:gap-4">
             <div className="flex items-center min-w-0 flex-1 basis-full min-[880px]:basis-auto">
               <span
                 title={EDGE_PATH_TEXT}
@@ -250,7 +254,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }
                 title="Toggle simulated telemetry/LLM degraded mode"
                 className={cn(
-                  "ops-btn",
+                  "ops-btn ops-btn-degraded",
                   degradedReason &&
                     "border-[var(--warn-border)] bg-[var(--warn-bg)] text-[var(--warn)]"
                 )}
@@ -259,7 +263,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
 
               {/* Role Switcher */}
-              <div className="h-10 flex items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] px-3">
+              <div className="ops-role-control h-10 flex items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--glass-strong)] px-3">
                 <span className="micro-label whitespace-nowrap">
                   {t("shell.role")}
                 </span>
@@ -289,7 +293,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     }
                   }}
                   className={cn(
-                    "ops-btn ops-btn-danger font-semibold",
+                    "ops-btn ops-btn-danger ops-kill-btn font-semibold",
                     killSwitchActive && "border-[var(--danger)]"
                   )}
                 >
