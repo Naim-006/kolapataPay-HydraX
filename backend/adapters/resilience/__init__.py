@@ -1,11 +1,22 @@
 """Resilience patterns: Circuit Breaker, Bulkhead, and Retry Budget for outbound adapters."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from backend.adapters.resilience.bulkhead import Bulkhead, BulkheadFullError
+from backend.adapters.resilience.circuit_breaker import (
+    CircuitBreaker,
+    CircuitBreakerOpenError,
+    CircuitBreakerPolicy,
+    CircuitState,
+)
+from backend.adapters.resilience.retry_budget import RetryBudget, RetryBudgetExhaustedError
 
-
-@dataclass(frozen=True)
-class CircuitBreakerPolicy:
-    failure_threshold: int = 3
-    recovery_timeout_seconds: int = 30
-    half_open_max_calls: int = 1
+__all__ = [
+    "Bulkhead",
+    "BulkheadFullError",
+    "CircuitBreaker",
+    "CircuitBreakerOpenError",
+    "CircuitBreakerPolicy",
+    "CircuitState",
+    "RetryBudget",
+    "RetryBudgetExhaustedError",
+]

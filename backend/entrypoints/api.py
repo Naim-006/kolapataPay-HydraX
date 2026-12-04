@@ -6,11 +6,12 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import func, select
 
 from backend.adapters.persistence.database import check_db_connectivity, create_session_factory
 from backend.adapters.persistence.orm import OutboxEventRow
+from backend.api.agent_router import router as agent_router
 from backend.api.auth_router import router as auth_router
 from backend.config import get_settings, load_yaml_config
 from backend.domain.models import BST_TZ, DomainError, format_bst
@@ -34,6 +35,7 @@ def create_app() -> FastAPI:
         otlp_endpoint=settings.otel_exporter_otlp_endpoint,
     )
     app.include_router(auth_router)
+    app.include_router(agent_router)
 
     app.add_middleware(
         CORSMiddleware,
@@ -143,6 +145,11 @@ def create_app() -> FastAPI:
             "degraded_mode": not settings.otel_enabled or (settings.reasoning_adapter == "llm" and not settings.llm_api_key),
             "timestamp_bst": datetime.now(BST_TZ).isoformat(),
         }
+
+    @app.get("/metrics")
+    def prometheus_metrics() -> PlainTextResponse:
+        obs = app.state.observability
+        return PlainTextResponse(obs.render_prometheus_metrics(), media_type="text/plain; version=0.0.4")
 
     return app
 
