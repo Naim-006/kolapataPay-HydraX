@@ -283,7 +283,7 @@ function AuthPageInner() {
 
       {/* Main Centered Auth Layout */}
       <main className="relative z-10 flex-1 flex items-center justify-center px-6 py-10">
-        <div className="max-w-[460px] w-full space-y-6">
+        <div className="max-w-[580px] w-full space-y-6">
           {/* Centered Headline */}
           <motion.div
             className="text-center space-y-4"
@@ -291,7 +291,7 @@ function AuthPageInner() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
           >
-            <h1 className="font-[family-name:var(--font-serif)] text-[32px] sm:text-[38px] font-medium leading-[1.12] tracking-[-0.015em]">
+            <h1 className="font-[family-name:var(--font-serif)] text-[30px] sm:text-[38px] font-medium leading-[1.15] tracking-[-0.015em] sm:whitespace-nowrap">
               <HeroHeadline
                 text={mode === "signin" ? "Sign in to your" : "Create your"}
                 as="span"
@@ -334,6 +334,7 @@ function AuthPageInner() {
 
           {/* Centered Glassmorphism Auth Card */}
           <motion.div
+            className="max-w-[450px] w-full mx-auto"
             initial={reducedMotion ? false : { opacity: 0, y: 18, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ duration: 0.55, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
