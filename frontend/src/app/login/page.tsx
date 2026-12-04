@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
@@ -132,6 +132,8 @@ function AuthPageInner() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [selectedRole, setSelectedRole] = useState(ROLE_OPTIONS[0].value);
+  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
+  const roleMenuRef = useRef<HTMLDivElement>(null);
   const [googleStatus, setGoogleStatus] = useState<{
     configured: boolean;
     redirect_uri: string;
@@ -139,6 +141,24 @@ function AuthPageInner() {
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!roleMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (roleMenuRef.current && !roleMenuRef.current.contains(e.target as Node)) {
+        setRoleMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setRoleMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [roleMenuOpen]);
 
   useEffect(() => {
     let active = true;
@@ -565,25 +585,74 @@ function AuthPageInner() {
                 </div>
 
                 {mode === "signup" && (
-                  <div className="space-y-1.5">
+                  <div className="space-y-1.5" ref={roleMenuRef}>
                     <label
+                      id="auth-role-label"
                       htmlFor="auth-role"
                       className="block text-[11px] font-mono uppercase tracking-[0.1em] text-[#8ca398]"
                     >
                       YOUR ROLE IN THE TEAM
                     </label>
-                    <select
-                      id="auth-role"
-                      value={selectedRole}
-                      onChange={(e) => setSelectedRole(e.target.value)}
-                      className="w-full rounded-xl border border-white/15 bg-[#0b1512]/90 px-3.5 h-11 text-[14px] text-[#f5f2eb] focus:outline-none focus:border-[#d4a24f] focus:ring-2 focus:ring-[#d4a24f]/25 transition-all"
-                    >
-                      {ROLE_OPTIONS.map((r) => (
-                        <option key={r.value} value={r.value}>
-                          {r.plainLabel} ({r.value})
-                        </option>
-                      ))}
-                    </select>
+                    <div className="relative">
+                      <button
+                        id="auth-role"
+                        type="button"
+                        aria-haspopup="listbox"
+                        aria-expanded={roleMenuOpen}
+                        aria-labelledby="auth-role-label auth-role"
+                        onClick={() => setRoleMenuOpen((o) => !o)}
+                        className={cn(
+                          "w-full rounded-xl border bg-[#0b1512]/90 px-3.5 h-11 text-[14px] text-[#f5f2eb] flex items-center justify-between gap-2 transition-all cursor-pointer focus:outline-none",
+                          roleMenuOpen
+                            ? "border-[#d4a24f] ring-2 ring-[#d4a24f]/25"
+                            : "border-white/15 hover:border-[#d4a24f]/45"
+                        )}
+                      >
+                        <span className="truncate">
+                          {activeRoleOption?.plainLabel ?? selectedRole}
+                        </span>
+                        <ChevronDown
+                          className={cn(
+                            "h-4 w-4 text-[#d4a24f] shrink-0 transition-transform duration-200",
+                            roleMenuOpen && "rotate-180"
+                          )}
+                        />
+                      </button>
+
+                      {roleMenuOpen && (
+                        <ul
+                          role="listbox"
+                          aria-labelledby="auth-role-label"
+                          className="absolute z-40 mt-1.5 w-full rounded-xl border border-[#d4a24f]/35 bg-[#0f1d19]/98 backdrop-blur-xl py-1.5 shadow-[0_18px_45px_rgba(0,0,0,0.65)]"
+                        >
+                          {ROLE_OPTIONS.map((r) => {
+                            const isSelected = r.value === selectedRole;
+                            return (
+                              <li
+                                key={r.value}
+                                role="option"
+                                aria-selected={isSelected}
+                                onClick={() => {
+                                  setSelectedRole(r.value);
+                                  setRoleMenuOpen(false);
+                                }}
+                                className={cn(
+                                  "px-3.5 py-2.5 cursor-pointer flex items-center justify-between gap-2 transition-colors",
+                                  isSelected
+                                    ? "bg-[#d4a24f]/18 text-[#f5f2eb]"
+                                    : "text-[#c5cfc9] hover:bg-white/[0.06] hover:text-[#f5f2eb]"
+                                )}
+                              >
+                                <span className="text-[13.5px] font-medium">{r.plainLabel}</span>
+                                <span className="text-[10.5px] font-mono text-[#768c81]">
+                                  {r.value}
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
                     <p className="text-[12px] text-[#8ca398]">{activeRoleOption?.summary}</p>
                   </div>
                 )}
