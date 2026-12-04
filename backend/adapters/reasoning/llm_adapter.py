@@ -18,7 +18,7 @@ class LLMAdapter:
         self,
         *,
         provider: str = "gemini",
-        model: str = "gemini-2.5-flash",
+        model: str = "gemini-flash-lite-latest",
         api_key: str = "",
         endpoint: str = "",
         timeout_seconds: int = 20,
@@ -31,6 +31,11 @@ class LLMAdapter:
         self.provider = provider.lower()
         self.model = model
         self.api_key = api_key
+        self._api_keys = [
+            k.strip()
+            for k in api_key.split(",")
+            if k.strip() and k.strip() != "CHANGE_ME"
+        ]
         self.endpoint = endpoint
         self.timeout_seconds = timeout_seconds
         self.breaker = circuit_breaker or CircuitBreaker(f"llm-{self.provider}")
@@ -45,7 +50,7 @@ class LLMAdapter:
         return f"llm:{self.provider}"
 
     def _has_valid_key(self) -> bool:
-        return bool(self.api_key and self.api_key.strip() and self.api_key.strip() != "CHANGE_ME")
+        return bool(self._api_keys)
 
     def _build_prompt(self, context: dict[str, Any]) -> str:
         # Pass only sanitized observations and strict schema contract
@@ -55,23 +60,39 @@ class LLMAdapter:
             "step_index": context.get("step_index", 0),
             "called_tools": context.get("called_tools", []),
             "known_evidence_ids": context.get("known_evidence_ids", []),
+            "missing_evidence": context.get("missing_evidence", []),
             "sanitized_summary": context.get("sanitized_summary", ""),
         }
         return (
-            "You are an SRE Incident Commander assistant. Respond ONLY with a single JSON object. "
-            "Either call an allowlisted tool {\"phase\":\"OBSERVE\",\"tool_name\":...,\"tool_args\":{...},\"reasoning_summary\":...} "
-            "or return a final proposal {\"phase\":\"PLAN\",\"raw_output\":\"<JSON matching AgentProposalOutput>\",\"reasoning_summary\":...}. "
+            "You are an SRE Incident Commander assistant. Respond ONLY with a single JSON object (no markdown fences). "
+            "If telemetry/change evidence is still needed, return an OBSERVE step calling one allowlisted read tool "
+            "(query_metrics, query_logs, get_trace, list_changes, get_revision): "
+            '{"phase":"OBSERVE","tool_name":"query_metrics","tool_args":{"query":"*","step_seconds":60},"reasoning_summary":"..."}. '
+            "When ready to propose remediation (or escalate/ask_operator), return a PLAN step: "
+            '{"phase":"PLAN","raw_output":"<JSON string matching AgentProposalOutput>","reasoning_summary":"..."} '
+            "where AgentProposalOutput has keys: incident_id, ladder_level "
+            '(one of: retry_with_backoff, refresh, circuit_break, fall_back, roll_back, quarantine, escalate), '
+            "action, target, field, to_value, evidence (non-empty list using ONLY IDs from known_evidence_ids), "
+            "idempotency_key, note. "
             f"Context: {json.dumps(safe_ctx)}"
         )
 
-    def _call_provider(self, prompt: str) -> str:
+    def _post_with_key(self, active_key: str, prompt: str) -> tuple[str, int]:
         if self.provider == "gemini":
             url = self.endpoint or (
                 f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
-                f"?key={self.api_key}"
             )
-            body = {"contents": [{"parts": [{"text": prompt}]}]}
-            headers = {"Content-Type": "application/json"}
+            body: dict[str, Any] = {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "responseMimeType": "application/json",
+                    "temperature": 0.1,
+                },
+            }
+            headers = {
+                "Content-Type": "application/json",
+                "X-goog-api-key": active_key,
+            }
         else:
             if self.provider == "groq":
                 url = self.endpoint or "https://api.groq.com/openai/v1/chat/completions"
@@ -82,7 +103,7 @@ class LLMAdapter:
                 "messages": [{"role": "user", "content": prompt}],
                 "temperature": 0.1,
             }
-            headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+            headers = {"Authorization": f"Bearer {active_key}", "Content-Type": "application/json"}
 
         self.retry_budget.record_call()
         with self.bulkhead.enter():
@@ -97,9 +118,24 @@ class LLMAdapter:
         if self.provider == "gemini":
             candidates = data.get("candidates") or []
             parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
-            return str(parts[0].get("text", "")) if parts else ""
+            text = str(parts[0].get("text", "")) if parts else ""
+            tokens = int((data.get("usageMetadata") or {}).get("totalTokenCount") or 0)
+            return text, tokens
+
         choices = data.get("choices") or []
-        return str((choices[0].get("message") or {}).get("content", "")) if choices else ""
+        text = str((choices[0].get("message") or {}).get("content", "")) if choices else ""
+        tokens = int((data.get("usage") or {}).get("total_tokens") or 0)
+        return text, tokens
+
+    def _call_provider(self, prompt: str) -> tuple[str, int]:
+        last_exc: Exception | None = None
+        for active_key in self._api_keys:
+            try:
+                return self._post_with_key(active_key, prompt)
+            except (httpx.HTTPError, ValueError) as exc:
+                last_exc = exc
+        assert last_exc is not None
+        raise last_exc
 
     def propose_step(self, context: dict[str, Any]) -> dict[str, Any]:
         if not self._has_valid_key():
@@ -110,10 +146,12 @@ class LLMAdapter:
 
         prompt = self._build_prompt(context)
         try:
-            raw_text = self.breaker.call(self._call_provider, prompt)
+            raw_text, tokens = self.breaker.call(self._call_provider, prompt)
             parsed = parse_llm_json(raw_text)
             self._last_error = None
             parsed.setdefault("degraded_mode", False)
+            if tokens and not parsed.get("tokens"):
+                parsed["tokens"] = tokens
             return parsed
         except (CircuitBreakerOpenError, httpx.HTTPError, ValueError, Exception) as exc:
             self._last_error = str(exc)

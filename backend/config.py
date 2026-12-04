@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://chabagan:chabagan_local_dev@localhost:5432/chabagan_ops"
 
     llm_provider: str = "gemini"
-    llm_model: str = "gemini-2.5-flash"
+    llm_model: str = "gemini-flash-lite-latest"
     llm_api_key: str = ""
     llm_endpoint: str = ""
     llm_timeout_seconds: int = 20
