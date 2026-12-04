@@ -6,23 +6,32 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select, update
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from backend.adapters.changes import create_change_event_adapter
+from backend.adapters.persistence.orm import (
+    AgentRunRow,
+    AgentTrajectoryStepRow,
+    IncidentRow,
+)
+from backend.adapters.persistence.store import PostgresAuditStore
 from backend.adapters.reasoning import create_reasoning_adapter
 from backend.adapters.telemetry import create_telemetry_adapters
 from backend.agent.loop import AgentBudgetConfig, AgentRunRequest, BoundedAgentLoop
 from backend.agent.tool_registry import ToolExecutionContext
-from backend.auth.rbac import require_permission
+from backend.auth.dependencies import AuthenticatedUser, get_db, require_perm
 from backend.config import get_settings
-from backend.domain.models import NotFoundDomainError, Role, format_bst
+from backend.domain.models import DomainEvent, NotFoundDomainError, format_bst
 
 router = APIRouter(tags=["agent"])
 
 
 class _AgentRuntimePolicyState:
-    """In-process runtime policy & trajectory cache (backed by DB when available)."""
+    """In-process runtime policy & trajectory fallback when running without live DB rows."""
 
     def __init__(self) -> None:
         self.kill_switch_active: bool = False
@@ -38,15 +47,6 @@ def _get_policy_state(request: Request) -> _AgentRuntimePolicyState:
         state = _AgentRuntimePolicyState()
         request.app.state.agent_policy_state = state
     return state
-
-
-def _resolve_role(x_demo_role: str | None) -> Role:
-    if not x_demo_role:
-        return Role.SRE_ON_CALL
-    for r in Role:
-        if r.value == x_demo_role or r.name == x_demo_role:
-            return r
-    return Role.SRE_ON_CALL
 
 
 class AgentRunBody(BaseModel):
@@ -88,12 +88,9 @@ def run_agent_for_incident(
     incident_id: str,
     body: AgentRunBody,
     request: Request,
-    x_demo_role: str | None = Header(default=None),
-    x_demo_actor: str | None = Header(default="sre@kolapatapay.demo"),
+    user: AuthenticatedUser = Depends(require_perm("agent:run")),
+    session: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    role = _resolve_role(x_demo_role)
-    require_permission(role, "agent:run")
-
     try:
         parsed_id = UUID(incident_id)
     except ValueError as exc:
@@ -102,16 +99,26 @@ def run_agent_for_incident(
     settings = getattr(request.app.state, "settings", None) or get_settings()
     policy = _get_policy_state(request)
 
+    db_incident: IncidentRow | None = None
+    try:
+        db_incident = session.get(IncidentRow, parsed_id)
+    except SQLAlchemyError:
+        session.rollback()
+
+    autonomy = "L0" if policy.kill_switch_active else (
+        db_incident.autonomy_level if db_incident is not None
+        else policy.autonomy_by_incident.get(str(parsed_id), policy.default_autonomy)
+    )
+
     fix_path = Path(body.fixture_path) if body.fixture_path else None
     metrics, logs, traces = create_telemetry_adapters(settings, fixture_path=fix_path)
     changes = create_change_event_adapter(settings, fixture_path=fix_path)
     reasoning = create_reasoning_adapter(settings, mode=body.reasoning_mode, fault_id=body.fault_id)
 
-    autonomy = "L0" if policy.kill_switch_active else policy.autonomy_by_incident.get(str(parsed_id), policy.default_autonomy)
     req = AgentRunRequest(
         incident_id=parsed_id,
-        actor=x_demo_actor or "sre@kolapatapay.demo",
-        actor_role=role.value,
+        actor=user.email,
+        actor_role=user.role.value,
         autonomy_level=autonomy,
         kill_switch_active=policy.kill_switch_active,
         budgets=policy.budgets,
@@ -128,6 +135,65 @@ def run_agent_for_incident(
     policy.trajectories[str(parsed_id)] = summary.trajectory
 
     now = datetime.now(timezone.utc)
+    if db_incident is not None:
+        try:
+            total_tokens = sum(int(step.get("tokens", 0)) for step in summary.trajectory)
+            tool_calls = sum(1 for step in summary.trajectory if step.get("tool"))
+            run_row = AgentRunRow(
+                id=summary.run_id,
+                incident_id=db_incident.id,
+                adapter_name=summary.adapter_name,
+                autonomy_level=autonomy,
+                status=summary.status,
+                total_steps=summary.total_steps,
+                total_tool_calls=tool_calls,
+                total_tokens=total_tokens,
+                halt_reason=summary.halt_reason,
+                started_at=now,
+                finished_at=datetime.now(timezone.utc),
+            )
+            session.add(run_row)
+            for idx, step in enumerate(summary.trajectory):
+                session.add(
+                    AgentTrajectoryStepRow(
+                        run_id=summary.run_id,
+                        step_index=int(step.get("step_index", idx)),
+                        phase=str(step.get("phase", "OBSERVE")),
+                        input_digest=str(step.get("input_digest", "")),
+                        reasoning_summary=str(step.get("reasoning_summary", "")),
+                        tool_name=step.get("tool"),
+                        tool_args=dict(step.get("args") or {}),
+                        tool_result=dict(step.get("result") or {}),
+                        guardrail_verdicts=list(step.get("guardrail_verdicts") or []),
+                        duration_ms=int(step.get("duration_ms", 0)),
+                        tokens=int(step.get("tokens", 0)),
+                        created_at=now,
+                    )
+                )
+            store = PostgresAuditStore(request.app.state.session_factory)
+            store.append_event_in_session(
+                session,
+                DomainEvent(
+                    stream_type="incident",
+                    stream_id=db_incident.id,
+                    event_type="agent_run_completed",
+                    actor=user.email,
+                    actor_role=user.role.value,
+                    payload={
+                        "run_id": str(summary.run_id),
+                        "adapter_name": summary.adapter_name,
+                        "status": summary.status,
+                        "total_steps": summary.total_steps,
+                        "halt_reason": summary.halt_reason,
+                    },
+                    occurred_at=now,
+                ),
+                emit_outbox=False,
+            )
+            session.commit()
+        except SQLAlchemyError:
+            session.rollback()
+
     return {
         "run_id": str(summary.run_id),
         "incident_id": str(summary.incident_id),
@@ -148,11 +214,48 @@ def run_agent_for_incident(
 def get_incident_trajectory(
     incident_id: str,
     request: Request,
-    x_demo_role: str | None = Header(default=None),
+    _user: AuthenticatedUser = Depends(require_perm("incidents:read")),
+    session: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    role = _resolve_role(x_demo_role)
-    require_permission(role, "incidents:read")
     policy = _get_policy_state(request)
+    try:
+        parsed_id = UUID(incident_id)
+        latest_run = session.scalar(
+            select(AgentRunRow)
+            .where(AgentRunRow.incident_id == parsed_id)
+            .order_by(AgentRunRow.started_at.desc())
+        )
+        if latest_run is not None:
+            rows = session.scalars(
+                select(AgentTrajectoryStepRow)
+                .where(AgentTrajectoryStepRow.run_id == latest_run.id)
+                .order_by(AgentTrajectoryStepRow.step_index.asc())
+            ).all()
+            db_steps = [
+                {
+                    "step_index": r.step_index,
+                    "phase": r.phase,
+                    "input_digest": r.input_digest,
+                    "reasoning_summary": r.reasoning_summary,
+                    "tool": r.tool_name,
+                    "args": r.tool_args,
+                    "result": r.tool_result,
+                    "guardrail_verdicts": r.guardrail_verdicts,
+                    "duration_ms": r.duration_ms,
+                    "tokens": r.tokens,
+                    "created_at_bst": format_bst(r.created_at),
+                }
+                for r in rows
+            ]
+            return {
+                "incident_id": incident_id,
+                "run_id": str(latest_run.id),
+                "total_steps": len(db_steps),
+                "steps": db_steps,
+            }
+    except (ValueError, SQLAlchemyError):
+        session.rollback()
+
     steps = policy.trajectories.get(incident_id, [])
     return {
         "incident_id": incident_id,
@@ -165,18 +268,28 @@ def get_incident_trajectory(
 def toggle_kill_switch(
     body: KillSwitchBody,
     request: Request,
-    x_demo_role: str | None = Header(default=None),
+    user: AuthenticatedUser = Depends(require_perm("agent:kill_switch")),
+    session: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    role = _resolve_role(x_demo_role)
-    require_permission(role, "agent:kill_switch")
     policy = _get_policy_state(request)
     policy.kill_switch_active = body.active
     if body.active:
         for inc_id in list(policy.autonomy_by_incident.keys()):
             policy.autonomy_by_incident[inc_id] = "L0"
+        try:
+            session.execute(
+                update(IncidentRow)
+                .where(IncidentRow.status != "RESOLVED")
+                .values(autonomy_level="L0")
+            )
+            session.commit()
+        except SQLAlchemyError:
+            session.rollback()
+
     return {
         "kill_switch_active": policy.kill_switch_active,
         "effective_default_autonomy": "L0" if policy.kill_switch_active else policy.default_autonomy,
+        "activated_by": user.email,
         "reason": body.reason,
         "updated_at_bst": format_bst(datetime.now(timezone.utc)),
     }
@@ -186,13 +299,20 @@ def toggle_kill_switch(
 def update_autonomy(
     body: AutonomyUpdateBody,
     request: Request,
-    x_demo_role: str | None = Header(default=None),
+    _user: AuthenticatedUser = Depends(require_perm("agent:autonomy_manage")),
+    session: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    role = _resolve_role(x_demo_role)
-    require_permission(role, "agent:autonomy_manage")
     policy = _get_policy_state(request)
     if body.incident_id:
         policy.autonomy_by_incident[body.incident_id] = body.autonomy_level
+        try:
+            inc_uuid = UUID(body.incident_id)
+            inc = session.get(IncidentRow, inc_uuid)
+            if inc is not None:
+                inc.autonomy_level = body.autonomy_level
+                session.commit()
+        except (ValueError, SQLAlchemyError):
+            session.rollback()
     else:
         policy.default_autonomy = body.autonomy_level
     return {
@@ -207,10 +327,8 @@ def update_autonomy(
 def update_budgets(
     body: BudgetsUpdateBody,
     request: Request,
-    x_demo_role: str | None = Header(default=None),
+    _user: AuthenticatedUser = Depends(require_perm("agent:autonomy_manage")),
 ) -> dict[str, Any]:
-    role = _resolve_role(x_demo_role)
-    require_permission(role, "agent:autonomy_manage")
     policy = _get_policy_state(request)
     policy.budgets = AgentBudgetConfig(
         max_agent_steps=body.max_agent_steps,
