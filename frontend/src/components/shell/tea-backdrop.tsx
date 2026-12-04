@@ -3,13 +3,15 @@ import React from "react";
 interface SprigProps {
   className?: string;
   blurred?: boolean;
+  midribOpacity?: number;
 }
 
 /**
  * Hand-drawn-style "two leaves and a bud" tea sprig:
  * one pointed apical bud + two serrated lanceolate leaves with midribs.
  */
-export function TeaSprig({ className, blurred = false }: SprigProps) {
+export function TeaSprig({ className, blurred = false, midribOpacity = 0.25 }: SprigProps) {
+  const veinOpacity = Math.max(0.2, midribOpacity - 0.05);
   return (
     <svg
       viewBox="0 0 260 320"
@@ -35,7 +37,7 @@ export function TeaSprig({ className, blurred = false }: SprigProps) {
       <path
         d="M126.5 110 C126.5 82, 127 54, 127 28"
         stroke="var(--bg)"
-        strokeOpacity="0.25"
+        strokeOpacity={midribOpacity}
         strokeWidth="1.3"
         strokeLinecap="round"
       />
@@ -51,14 +53,14 @@ export function TeaSprig({ className, blurred = false }: SprigProps) {
       <path
         d="M123 145 C98 122, 68 96, 30 68"
         stroke="var(--bg)"
-        strokeOpacity="0.25"
+        strokeOpacity={midribOpacity}
         strokeWidth="1.5"
         strokeLinecap="round"
       />
       <path
         d="M95 120 L80 116 M80 106 L64 102 M66 94 L50 90 M98 122 L101 106 M82 108 L86 92"
         stroke="var(--bg)"
-        strokeOpacity="0.2"
+        strokeOpacity={veinOpacity}
         strokeWidth="1.1"
         strokeLinecap="round"
       />
@@ -74,14 +76,14 @@ export function TeaSprig({ className, blurred = false }: SprigProps) {
       <path
         d="M130 194 C162 174, 196 150, 236 123"
         stroke="var(--bg)"
-        strokeOpacity="0.25"
+        strokeOpacity={midribOpacity}
         strokeWidth="1.6"
         strokeLinecap="round"
       />
       <path
         d="M162 174 L174 182 M180 162 L192 170 M198 150 L210 156 M166 171 L166 156 M186 158 L186 144"
         stroke="var(--bg)"
-        strokeOpacity="0.2"
+        strokeOpacity={veinOpacity}
         strokeWidth="1.1"
         strokeLinecap="round"
       />
@@ -138,9 +140,14 @@ export function TeaBackdrop() {
       <SingleTeaLeaf className="tea-dark-only tea-drift fixed bottom-36 left-28 w-[64px] h-[86px] rotate-[46deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]" />
       <SingleTeaLeaf className="tea-dark-only tea-drift-alt fixed bottom-24 right-48 w-[58px] h-[78px] rotate-[-64deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]" />
 
-      {/* Light theme backdrop: single static faint sprig at top-right */}
+      {/* Light theme backdrop: visible static sprigs at top-right and bottom-left of viewport */}
       <TeaSprig
-        className="tea-light-only fixed -top-8 -right-6 w-[300px] h-[360px] rotate-[-146deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]"
+        midribOpacity={0.35}
+        className="tea-light-only fixed -top-6 -right-4 w-[340px] h-[410px] rotate-[-146deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]"
+      />
+      <TeaSprig
+        midribOpacity={0.35}
+        className="tea-light-only fixed -bottom-10 left-[210px] w-[300px] h-[365px] rotate-[24deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]"
       />
     </div>
   );

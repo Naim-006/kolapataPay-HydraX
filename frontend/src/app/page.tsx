@@ -462,7 +462,8 @@ export default function OverviewPage() {
                               <div className="relative overflow-hidden px-6 py-4 space-y-3">
                                 <TeaSprig
                                   aria-hidden="true"
-                                  className="tea-light-only pointer-events-none select-none absolute -bottom-6 -right-4 w-[148px] h-[182px] rotate-[-24deg] text-[var(--accent)] opacity-[0.07] z-0"
+                                  midribOpacity={0.35}
+                                  className="tea-light-only pointer-events-none select-none absolute -bottom-6 -right-4 w-[148px] h-[182px] rotate-[-24deg] text-[var(--accent)] opacity-[0.16] z-0"
                                 />
                                 <div className="relative z-10 micro-label">
                                   {t("overview.exclusions.heading")} {svc.name} (

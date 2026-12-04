@@ -100,7 +100,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           aria-hidden="true"
           className="tea-light-only pointer-events-none select-none absolute inset-0 overflow-hidden rounded-[inherit] z-0"
         >
-          <TeaSprig className="absolute bottom-[126px] -left-4 w-[114px] h-[138px] rotate-[16deg] text-[var(--accent)] opacity-[0.10]" />
+          <TeaSprig
+            midribOpacity={0.35}
+            className="absolute bottom-[126px] -left-4 w-[114px] h-[138px] rotate-[16deg] text-[var(--accent)] opacity-[0.16]"
+          />
         </div>
         <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden rounded-[inherit] flex flex-col justify-between">
           <div>
