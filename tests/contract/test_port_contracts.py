@@ -91,9 +91,11 @@ def test_agent_tool_allowlist_and_write_schema() -> None:
     assert args.dry_run is True
 
 
-def test_auth_router_returns_honest_not_implemented_until_m2() -> None:
+def test_auth_router_enforces_structured_validation_error() -> None:
     app = create_app()
     client = TestClient(app)
-    resp = client.post("/auth/login", json={"email": "sre@kolapatapay.demo", "password": "secret"})
-    assert resp.status_code == 501
-    assert resp.json()["error"] == "NOT_IMPLEMENTED"
+    resp = client.post("/auth/login", json={"email": "x", "password": ""})
+    assert resp.status_code == 422
+    body = resp.json()
+    assert body["error"] == "VALIDATION_ERROR"
+    assert "message" in body and "detail" in body

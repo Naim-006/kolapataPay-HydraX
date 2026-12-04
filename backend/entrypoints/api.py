@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
@@ -12,6 +13,11 @@ from sqlalchemy import func, select
 from backend.adapters.persistence.database import check_db_connectivity, create_session_factory
 from backend.adapters.persistence.orm import OutboxEventRow
 from backend.api.auth_router import router as auth_router
+from backend.api.incidents_router import router as incidents_router
+from backend.api.learning_router import router as learning_router
+from backend.api.platform_router import router as platform_router
+from backend.api.scenarios_router import router as scenarios_router
+from backend.api.slo_router import router as slo_router
 from backend.config import get_settings, load_yaml_config
 from backend.domain.models import BST_TZ, DomainError, format_bst
 from backend.observability import init_platform_observability
@@ -34,6 +40,11 @@ def create_app() -> FastAPI:
         otlp_endpoint=settings.otel_exporter_otlp_endpoint,
     )
     app.include_router(auth_router)
+    app.include_router(slo_router)
+    app.include_router(scenarios_router)
+    app.include_router(incidents_router)
+    app.include_router(learning_router)
+    app.include_router(platform_router)
 
     app.add_middleware(
         CORSMiddleware,
@@ -42,6 +53,17 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(_request: Request, exc: RequestValidationError) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": "VALIDATION_ERROR",
+                "message": "Request validation failed.",
+                "detail": str(exc.errors()),
+            },
+        )
 
     @app.exception_handler(DomainError)
     async def domain_error_handler(_request: Request, exc: DomainError) -> JSONResponse:
