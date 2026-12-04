@@ -11,7 +11,7 @@ interface BSTTimeProps {
 export function BSTTime({ iso, timeOnly = false, className }: BSTTimeProps) {
   if (!iso) {
     return (
-      <span className={cn("font-mono text-[12px] text-[var(--text-faint)]", className)}>
+      <span className={cn("text-[14px] tabular-nums text-[var(--text-faint)]", className)}>
         —
       </span>
     );
@@ -25,7 +25,7 @@ export function BSTTime({ iso, timeOnly = false, className }: BSTTimeProps) {
       dateTime={utc}
       title={`UTC: ${utc}`}
       className={cn(
-        "font-mono text-[12px] tabular-nums text-[var(--text-muted)] underline decoration-dotted decoration-[var(--border-strong)] underline-offset-2 cursor-help",
+        "text-[14px] tabular-nums text-[var(--text-muted)] underline decoration-dotted decoration-[var(--border-strong)] underline-offset-4 cursor-help",
         className
       )}
     >
