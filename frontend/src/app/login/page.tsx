@@ -281,37 +281,35 @@ function AuthPageInner() {
         </div>
       </header>
 
-      {/* Main Split-Pane Auth Layout (form first on mobile) */}
-      <main className="relative z-10 flex-1 flex items-center justify-center px-6 sm:px-10 py-8 lg:py-12">
-        <div className="max-w-[1160px] w-full grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-          {/* Left Column: Headline, Subtext, Demo Accounts, Collapsible Technical Details */}
+      {/* Main Centered Auth Layout */}
+      <main className="relative z-10 flex-1 flex items-center justify-center px-6 py-10">
+        <div className="max-w-[460px] w-full space-y-6">
+          {/* Centered Headline */}
           <motion.div
-            className="order-2 lg:order-1 lg:col-span-6 space-y-6"
-            initial={reducedMotion ? false : { opacity: 0, y: 16 }}
+            className="text-center space-y-4"
+            initial={reducedMotion ? false : { opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
           >
-            <div>
-              <h1 className="font-[family-name:var(--font-serif)] text-[34px] sm:text-[42px] lg:text-[46px] font-medium leading-[1.1] tracking-[-0.015em]">
-                <HeroHeadline
-                  text={mode === "signin" ? "Sign in to your" : "Create your"}
-                  as="span"
-                  pointerRef={pointerRef}
-                  reducedMotion={reducedMotion}
-                  className="text-[#f5f2eb]"
-                />{" "}
-                <HeroHeadline
-                  text={mode === "signin" ? "Control Room" : "Operator Account"}
-                  as="span"
-                  pointerRef={pointerRef}
-                  reducedMotion={reducedMotion}
-                  letterClassName="bg-gradient-to-r from-[#f0dbb2] via-[#d4a24f] to-[#be8d42] bg-clip-text text-transparent"
-                />
-              </h1>
-            </div>
+            <h1 className="font-[family-name:var(--font-serif)] text-[32px] sm:text-[38px] font-medium leading-[1.12] tracking-[-0.015em]">
+              <HeroHeadline
+                text={mode === "signin" ? "Sign in to your" : "Create your"}
+                as="span"
+                pointerRef={pointerRef}
+                reducedMotion={reducedMotion}
+                className="text-[#f5f2eb]"
+              />{" "}
+              <HeroHeadline
+                text={mode === "signin" ? "Control Room" : "Operator Account"}
+                as="span"
+                pointerRef={pointerRef}
+                reducedMotion={reducedMotion}
+                letterClassName="bg-gradient-to-r from-[#f0dbb2] via-[#d4a24f] to-[#be8d42] bg-clip-text text-transparent"
+              />
+            </h1>
 
             {user && (
-              <div className="rounded-2xl border border-[#d4a24f]/35 bg-[#13241e]/80 backdrop-blur-md p-4 flex items-center justify-between gap-3">
+              <div className="rounded-2xl border border-[#d4a24f]/35 bg-[#13241e]/80 backdrop-blur-md p-3.5 flex items-center justify-between gap-3 text-left">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <ShieldCheck className="h-5 w-5 text-[#d4a24f] shrink-0" />
                   <div className="min-w-0">
@@ -334,12 +332,11 @@ function AuthPageInner() {
             )}
           </motion.div>
 
-          {/* Right Column: Glassmorphism Auth Card */}
+          {/* Centered Glassmorphism Auth Card */}
           <motion.div
-            className="order-1 lg:order-2 lg:col-span-6"
-            initial={reducedMotion ? false : { opacity: 0, y: 20, scale: 0.985 }}
+            initial={reducedMotion ? false : { opacity: 0, y: 18, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.6, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.55, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
           >
             <div className="rounded-2xl border border-[#d4a24f]/30 bg-[#101c18]/76 backdrop-blur-xl p-6 sm:p-8 space-y-5 shadow-[0_28px_70px_rgba(0,0,0,0.58)]">
               {/* Segmented Sign In / Create Account Toggle */}
