@@ -9,7 +9,7 @@ interface SprigProps {
  * Hand-drawn-style "two leaves and a bud" tea sprig:
  * one pointed apical bud + two serrated lanceolate leaves with midribs.
  */
-function TeaSprig({ className, blurred = false }: SprigProps) {
+export function TeaSprig({ className, blurred = false }: SprigProps) {
   return (
     <svg
       viewBox="0 0 260 320"
@@ -123,26 +123,25 @@ export function TeaBackdrop() {
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 z-0 overflow-hidden select-none"
     >
-      {/* 1. Largest sprig — top-right corner (with 0.5px depth blur) */}
+      {/* Dark theme backdrop: 3 drifting sprigs + 3 single leaves */}
       <TeaSprig
         blurred
-        className="tea-drift fixed -top-10 -right-8 w-[340px] h-[410px] rotate-[-148deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]"
+        className="tea-dark-only tea-drift fixed -top-10 -right-8 w-[340px] h-[410px] rotate-[-148deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]"
       />
-
-      {/* 2. Medium sprig — lower-left corner */}
       <TeaSprig
-        className="tea-drift-alt fixed -bottom-10 -left-10 w-[260px] h-[320px] rotate-[24deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]"
+        className="tea-dark-only tea-drift-alt fixed -bottom-10 -left-10 w-[260px] h-[320px] rotate-[24deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]"
       />
-
-      {/* 3. Small sprig — bottom-right edge */}
       <TeaSprig
-        className="tea-drift fixed -bottom-8 right-6 w-[195px] h-[240px] rotate-[-32deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]"
+        className="tea-dark-only tea-drift fixed -bottom-8 right-6 w-[195px] h-[240px] rotate-[-32deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]"
       />
+      <SingleTeaLeaf className="tea-dark-only tea-drift-alt fixed top-28 right-44 w-[76px] h-[102px] rotate-[128deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]" />
+      <SingleTeaLeaf className="tea-dark-only tea-drift fixed bottom-36 left-28 w-[64px] h-[86px] rotate-[46deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]" />
+      <SingleTeaLeaf className="tea-dark-only tea-drift-alt fixed bottom-24 right-48 w-[58px] h-[78px] rotate-[-64deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]" />
 
-      {/* Loose single leaves around corners */}
-      <SingleTeaLeaf className="tea-drift-alt fixed top-28 right-44 w-[76px] h-[102px] rotate-[128deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]" />
-      <SingleTeaLeaf className="tea-drift fixed bottom-36 left-28 w-[64px] h-[86px] rotate-[46deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]" />
-      <SingleTeaLeaf className="tea-drift-alt fixed bottom-24 right-48 w-[58px] h-[78px] rotate-[-64deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]" />
+      {/* Light theme backdrop: single static faint sprig at top-right */}
+      <TeaSprig
+        className="tea-light-only fixed -top-8 -right-6 w-[300px] h-[360px] rotate-[-146deg] text-[var(--accent)] opacity-[var(--tea-leaf-opacity)]"
+      />
     </div>
   );
 }

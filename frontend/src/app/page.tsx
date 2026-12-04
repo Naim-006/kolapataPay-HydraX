@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { BSTTime } from "@/components/shared/bst-time";
 import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { TeaSprig } from "@/components/shell/tea-backdrop";
 import {
   EmptyState,
   ErrorBanner,
@@ -168,7 +169,7 @@ export default function OverviewPage() {
                 <tbody>
                   {incidents.map((inc) => (
                     <tr key={inc.id}>
-                      <td className="px-4 font-mono text-[14.5px] font-medium whitespace-nowrap">
+                      <td className="px-4 font-mono text-[14.5px] font-medium ops-inc-emphasis whitespace-nowrap">
                         <Link
                           href={`/incidents/${inc.id}`}
                           className="text-[var(--text)] hover:underline"
@@ -188,7 +189,7 @@ export default function OverviewPage() {
                         </span>
                       </td>
                       <td className="px-4 text-right text-[14.5px] tabular-nums whitespace-nowrap">
-                        <span className="text-[var(--text)]">
+                        <span className="ops-inc-emphasis text-[var(--text)]">
                           {inc.userVisibleErrorRate !== null
                             ? `${inc.userVisibleErrorRate.toFixed(2)}%`
                             : "unavailable"}
@@ -197,7 +198,7 @@ export default function OverviewPage() {
                           / {inc.internalErrorRate.toFixed(1)}%
                         </span>
                       </td>
-                      <td className="px-4 text-right text-[14.5px] tabular-nums whitespace-nowrap text-[var(--text)]">
+                      <td className="px-4 text-right text-[14.5px] tabular-nums whitespace-nowrap ops-inc-emphasis text-[var(--text)]">
                         {inc.autonomyLevel}
                       </td>
                       <td className="px-4 text-right whitespace-nowrap">
@@ -404,10 +405,10 @@ export default function OverviewPage() {
                                   className={cn(
                                     "ops-progress-fill",
                                     isLowBudget
-                                      ? "bg-[var(--danger)]"
+                                      ? "bg-[var(--progress-danger)]"
                                       : isWarnBudget
-                                        ? "bg-[var(--warn)]"
-                                        : "bg-[var(--ok)]"
+                                        ? "bg-[var(--progress-warn)]"
+                                        : "bg-[var(--progress-ok)]"
                                   )}
                                   style={{ width: `${svc.budgetRemainingPct}%` }}
                                 />
@@ -458,13 +459,17 @@ export default function OverviewPage() {
                               colSpan={showProvenanceCol ? 9 : 8}
                               className="p-0 h-auto border-l-[3px] border-l-[var(--accent)]"
                             >
-                              <div className="px-6 py-4 space-y-3">
-                                <div className="micro-label">
+                              <div className="relative overflow-hidden px-6 py-4 space-y-3">
+                                <TeaSprig
+                                  aria-hidden="true"
+                                  className="tea-light-only pointer-events-none select-none absolute -bottom-6 -right-4 w-[148px] h-[182px] rotate-[-24deg] text-[var(--accent)] opacity-[0.07] z-0"
+                                />
+                                <div className="relative z-10 micro-label">
                                   {t("overview.exclusions.heading")} {svc.name} (
                                   {svc.requestsUserVisible.toLocaleString()} user-visible /{" "}
                                   {svc.requestsTotal.toLocaleString()} total)
                                 </div>
-                                <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))]">
+                                <div className="relative z-10 grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))]">
                                   {svc.exclusions.map((ex) => (
                                     <div
                                       key={ex.rule}

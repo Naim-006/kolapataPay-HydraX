@@ -20,7 +20,7 @@ import { RoleSchema, type Role } from "@/lib/schemas";
 import { cn } from "@/lib/utils";
 import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 import { StatusBadge } from "@/components/shared/status-badge";
-import { TeaBackdrop } from "@/components/shell/tea-backdrop";
+import { TeaBackdrop, TeaSprig } from "@/components/shell/tea-backdrop";
 
 const NAV_ITEMS: {
   href: string;
@@ -94,8 +94,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <TeaBackdrop />
 
       {/* Floating Glass Sidebar (248px, 16px margin, 20px radius) */}
-      <aside className="relative z-10 sticky top-4 ml-4 my-4 h-[calc(100vh-32px)] w-[248px] shrink-0 rounded-[20px] ops-glass ops-glass-textured flex flex-col">
-        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden rounded-[inherit] flex flex-col justify-between">
+      <aside className="ops-sidebar relative z-10 sticky top-4 ml-4 my-4 h-[calc(100vh-32px)] w-[248px] shrink-0 rounded-[20px] ops-glass ops-glass-textured flex flex-col">
+        {/* Light theme only: static faint tea sprig in lower-left above Timezone footer */}
+        <div
+          aria-hidden="true"
+          className="tea-light-only pointer-events-none select-none absolute inset-0 overflow-hidden rounded-[inherit] z-0"
+        >
+          <TeaSprig className="absolute bottom-[126px] -left-4 w-[114px] h-[138px] rotate-[16deg] text-[var(--accent)] opacity-[0.10]" />
+        </div>
+        <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden rounded-[inherit] flex flex-col justify-between">
           <div>
           {/* Brand Header */}
           <div className="px-4 py-4 flex items-center gap-2.5 border-b border-[var(--border)]">
@@ -131,8 +138,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   key={item.href}
                   href={item.href}
                   title={label}
+                  data-active={isActive ? "true" : undefined}
                   className={cn(
-                    "h-11 flex items-center justify-between rounded-[12px] px-3 text-[14.5px] border transition-colors",
+                    "ops-nav-link h-11 flex items-center justify-between rounded-[12px] px-3 text-[14.5px] border transition-colors",
                     isActive
                       ? "bg-[var(--accent-bg)] text-[var(--accent)] border-[var(--accent-border)] font-medium"
                       : "border-transparent text-[var(--text-muted)] hover:bg-[var(--glass-strong)] hover:text-[var(--text)]"

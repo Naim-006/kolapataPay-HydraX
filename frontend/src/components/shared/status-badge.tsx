@@ -63,8 +63,9 @@ export function StatusBadge({
 
     return (
       <span
+        data-tone={tone}
         className={cn(
-          "inline-flex items-center gap-2 font-mono text-[13.5px] font-medium whitespace-nowrap",
+          "ops-status-dot inline-flex items-center gap-2 font-mono text-[13.5px] font-medium whitespace-nowrap",
           textColor[tone],
           className
         )}
