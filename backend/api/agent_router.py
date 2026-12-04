@@ -23,6 +23,7 @@ from backend.adapters.reasoning import create_reasoning_adapter
 from backend.adapters.telemetry import create_telemetry_adapters
 from backend.agent.loop import AgentBudgetConfig, AgentRunRequest, BoundedAgentLoop
 from backend.agent.tool_registry import ToolExecutionContext
+from backend.application.fixture_loader import resolve_fixture_path
 from backend.auth.dependencies import AuthenticatedUser, get_db, require_perm
 from backend.config import get_settings
 from backend.domain.models import DomainEvent, NotFoundDomainError, format_bst
@@ -111,6 +112,22 @@ def run_agent_for_incident(
     )
 
     fix_path = Path(body.fixture_path) if body.fixture_path else None
+    if fix_path is None and db_incident is not None and db_incident.scenario_ref:
+        ref = db_incident.scenario_ref.strip()
+        try:
+            if ref.lower().startswith("variant-"):
+                fix_path = resolve_fixture_path(settings.fixtures_dir, "", variant=ref)
+            else:
+                fix_path = resolve_fixture_path(settings.fixtures_dir, ref, corrected=True)
+        except NotFoundDomainError:
+            fix_path = None
+
+    resolved_service = (
+        db_incident.service
+        if db_incident is not None and "service" not in body.model_fields_set
+        else body.service
+    )
+
     metrics, logs, traces = create_telemetry_adapters(settings, fixture_path=fix_path)
     changes = create_change_event_adapter(settings, fixture_path=fix_path)
     reasoning = create_reasoning_adapter(settings, mode=body.reasoning_mode, fault_id=body.fault_id)
@@ -131,7 +148,7 @@ def run_agent_for_incident(
         autonomy_level=autonomy,
     )
     loop = BoundedAgentLoop(reasoning)
-    summary = loop.run(req, ctx, service=body.service, incident_key=str(parsed_id), fault_id=body.fault_id)
+    summary = loop.run(req, ctx, service=resolved_service, incident_key=str(parsed_id), fault_id=body.fault_id)
     policy.trajectories[str(parsed_id)] = summary.trajectory
 
     now = datetime.now(timezone.utc)
