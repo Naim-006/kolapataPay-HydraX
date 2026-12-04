@@ -20,6 +20,7 @@ import { useI18n } from "@/i18n";
 import type { I18nKey } from "@/i18n/en";
 import { cn } from "@/lib/utils";
 import { TeaBackdrop, SoftSidebarSprig } from "@/components/shell/tea-backdrop";
+import { BrandLeafLogo } from "@/components/landing/BrandLeafLogo";
 
 const NAV_ITEMS: {
   href: string;
@@ -39,33 +40,6 @@ const NAV_ITEMS: {
   { href: "/health", labelKey: "nav.health", icon: HeartPulse },
   { href: "/settings", labelKey: "nav.settings", icon: Settings },
 ];
-
-function TeaLeafMark({ className }: { className?: string }) {
-  return (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-      className={cn("shrink-0 text-[var(--accent)]", className)}
-    >
-      <path
-        d="M19.5 4.5C12 4.5 6.5 8.5 5 16.5C13 17.5 19.5 12 19.5 4.5Z"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinejoin="round"
-        fill="var(--accent-bg)"
-      />
-      <path
-        d="M5 19C8.5 14.5 12.5 10.5 18.5 5.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -105,18 +79,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div>
             {/* Brand Header */}
             <div className="px-[18px] py-[20px] flex items-center gap-3 bg-[var(--glass-strong)] border-b border-[var(--border)]">
-              <div className="h-10 w-10 rounded-[12px] bg-[var(--accent)] flex items-center justify-center shrink-0">
-                <TeaLeafMark className="h-5 w-5 text-white" />
-              </div>
+              <BrandLeafLogo className="w-8 h-8" />
               <div className="min-w-0">
-                <div className="text-[16px] font-bold tracking-[0.01em] text-[var(--text)] leading-tight whitespace-nowrap">
+                <div className="text-[15.5px] font-bold tracking-[0.02em] text-[var(--text)] leading-tight whitespace-nowrap">
                   CHA-BAGAN OPS AI
                 </div>
                 <div
-                  title="kolapata-pay · mesh"
-                  className="font-mono text-[13px] text-[var(--text-muted)] leading-tight whitespace-nowrap truncate mt-0.5"
+                  title="Kolapata Pay · Mesh"
+                  className="text-[12px] text-[var(--text-muted)] leading-tight whitespace-nowrap truncate mt-0.5"
                 >
-                  kolapata-pay · mesh
+                  Kolapata Pay · Mesh
                 </div>
               </div>
             </div>

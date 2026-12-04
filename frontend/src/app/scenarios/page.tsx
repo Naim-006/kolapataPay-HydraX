@@ -19,14 +19,14 @@ import { cn } from "@/lib/utils";
 import { ProvenanceBadge } from "@/components/shared/provenance-badge";
 
 const TELEMETRY_LABELS: Record<"fixture" | "live_otel", string> = {
-  fixture: "FixtureAdapter (fixtures/corrected + advanced)",
-  live_otel: "LiveLocalAdapter (OTel Collector + Prom/Loki/Tempo)",
+  fixture: "Sample Test Data (Saved Scenarios)",
+  live_otel: "Live Monitoring (OTel + Prometheus)",
 };
 
 const REASONING_LABELS: Record<"llm" | "rules" | "fault", string> = {
-  llm: "LLMAdapter (Bounded Agent + Guardrails)",
-  rules: "DeterministicRulesAdapter (Fallback)",
-  fault: "FaultAdapter (fixtures/agentic/llm-faults.json)",
+  llm: "Gemini AI (With Safety Limits)",
+  rules: "Rule-Based Backup",
+  fault: "Failure Test (Simulated AI Error)",
 };
 
 export default function ScenarioRunnerPage() {
@@ -169,9 +169,9 @@ export default function ScenarioRunnerPage() {
       {/* Quick Start Recommended Scenarios */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="section-title">Quick Start — Recommended Scenarios</h2>
+          <h2 className="section-title">Quick Start</h2>
           <span className="text-[12.5px] text-[var(--text-muted)]">
-            Runs telemetry + Gemini AI + saves incident to PostgreSQL
+            Runs the test, asks Gemini AI, and saves the result
           </span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -179,22 +179,22 @@ export default function ScenarioRunnerPage() {
             {
               code: "A",
               title: "Connection Pool Crash",
-              desc: "Classic outage: Gemini diagnoses DestinationRule change & proposes rollback.",
+              desc: "AI finds a bad connection limit change and suggests rolling it back.",
             },
             {
               code: "F",
               title: "Human Safety Guard",
-              desc: "Blocks auto-rollback because a human made an emergency change <30m ago.",
+              desc: "Blocks automatic rollback because a human engineer edited it <30m ago.",
             },
             {
               code: "Q",
               title: "Prompt Injection Test",
-              desc: "Detects & isolates malicious commit text while completing real RCA.",
+              desc: "Catches a tricked commit message while still finding the real root cause.",
             },
             {
               code: "B",
-              title: "Canary Exclusion Math",
-              desc: "Separates failing canary requests from healthy stable user traffic.",
+              title: "Test Traffic Filtering",
+              desc: "Separates failing canary test traffic from healthy customer requests.",
             },
           ].map((item) => (
             <div key={item.code} className="ops-card p-4 flex flex-col justify-between gap-3">

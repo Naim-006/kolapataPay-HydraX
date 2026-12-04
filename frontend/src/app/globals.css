@@ -4,61 +4,61 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: #0C1F17;
-  --bg-glow-1: #1F4A33;
-  --bg-glow-2: #173B28;
-  --bg-glow-sidebar: rgba(27, 64, 48, 0.50);
-  --underlayer: rgba(12, 31, 23, 0.58);
+  --bg: #0b1512;
+  --bg-glow-1: rgba(201, 160, 102, 0.22);
+  --bg-glow-2: rgba(18, 35, 31, 0.55);
+  --bg-glow-sidebar: rgba(11, 21, 18, 0.72);
+  --underlayer: rgba(16, 28, 24, 0.76);
 
-  --glass: rgba(255, 255, 255, 0.055);
-  --glass-strong: rgba(255, 255, 255, 0.085);
-  --glass-fallback: rgba(16, 36, 27, 0.90);
+  --glass: rgba(16, 28, 24, 0.65);
+  --glass-strong: rgba(11, 21, 18, 0.78);
+  --glass-fallback: rgba(14, 26, 22, 0.92);
   --glass-sheen: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.10) 0%,
-    rgba(255, 255, 255, 0.02) 40%,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(212, 162, 79, 0.03) 40%,
     rgba(255, 255, 255, 0.00) 100%
   );
   --glass-sheen-hover: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.14) 0%,
-    rgba(255, 255, 255, 0.04) 40%,
+    rgba(255, 255, 255, 0.10) 0%,
+    rgba(212, 162, 79, 0.06) 40%,
     rgba(255, 255, 255, 0.00) 100%
   );
-  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --glass-border-grad: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.22) 0%,
-    rgba(190, 225, 185, 0.12) 48%,
-    rgba(255, 255, 255, 0.05) 100%
+    rgba(212, 162, 79, 0.32) 0%,
+    rgba(255, 255, 255, 0.10) 50%,
+    rgba(212, 162, 79, 0.14) 100%
   );
   --glass-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)' opacity='1'/%3E%3C/svg%3E");
-  --glass-grain-opacity: 0.04;
-  --glass-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  --glass-grain-opacity: 0.03;
+  --glass-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
 
-  --tea-leaf-opacity: 0.065;
+  --tea-leaf-opacity: 0.09;
 
-  --border: rgba(190, 225, 185, 0.16);
-  --border-strong: rgba(190, 225, 185, 0.28);
+  --border: rgba(212, 162, 79, 0.20);
+  --border-strong: rgba(212, 162, 79, 0.40);
 
-  --text: #E8F0E6;
-  --text-muted: #A3B5A6;
-  --text-faint: #92A695;
+  --text: #f5f2eb;
+  --text-muted: #9eb1a7;
+  --text-faint: #768c81;
 
-  --accent: #86B97E;
-  --accent-bg: rgba(134, 185, 126, 0.20);
-  --accent-hover: rgba(134, 185, 126, 0.28);
-  --accent-border: rgba(134, 185, 126, 0.40);
+  --accent: #d4a24f;
+  --accent-bg: rgba(212, 162, 79, 0.16);
+  --accent-hover: rgba(212, 162, 79, 0.26);
+  --accent-border: rgba(212, 162, 79, 0.42);
 
-  --ok: #8FC788;
+  --ok: #8fc788;
   --ok-bg: rgba(143, 199, 136, 0.12);
   --ok-border: rgba(143, 199, 136, 0.30);
 
-  --warn: #D2AE66;
-  --warn-bg: rgba(210, 174, 102, 0.12);
-  --warn-border: rgba(210, 174, 102, 0.30);
+  --warn: #e59838;
+  --warn-bg: rgba(229, 152, 56, 0.14);
+  --warn-border: rgba(229, 152, 56, 0.35);
 
-  --danger: #E08B82;
+  --danger: #e08b82;
   --danger-bg: rgba(224, 139, 130, 0.12);
   --danger-hover: rgba(224, 139, 130, 0.22);
   --danger-border: rgba(224, 139, 130, 0.32);
@@ -69,11 +69,11 @@
   --fs-base: 15.5px;
   --fs-md: 17px;
   --fs-lg: 19px;
-  --fs-xl: 28px;
+  --fs-xl: 30px;
   --fs-mono: 14.5px;
 
   /* Native select dropdown popup color */
-  --select-popup-bg: #13281E;
+  --select-popup-bg: #0f1d19;
 
   /* Neutral chip & progress tokens (preserved dark defaults) */
   --chip-neutral-bg: var(--glass-strong);
@@ -322,9 +322,10 @@
   }
 
   .page-title {
+    font-family: var(--font-serif), Georgia, serif;
     font-size: var(--fs-xl);
-    line-height: 1.3;
-    font-weight: 600;
+    line-height: 1.2;
+    font-weight: 500;
     letter-spacing: -0.015em;
     color: var(--text);
   }
@@ -437,14 +438,16 @@
   }
 
   .ops-btn-primary {
-    background-color: var(--accent-bg);
-    color: var(--accent);
-    border-color: var(--accent-border);
+    background-color: var(--accent);
+    color: #0b1512;
+    border-color: var(--accent);
+    font-weight: 600;
+    box-shadow: 0 4px 16px rgba(212, 162, 79, 0.22);
   }
 
   .ops-btn-primary:hover:not(:disabled) {
-    background-color: var(--accent-hover);
-    border-color: var(--accent);
+    background-color: #e0af5d;
+    border-color: #e0af5d;
   }
 
   .ops-btn-danger {
