@@ -83,7 +83,14 @@ export default function ScenarioRunnerPage() {
 
   const [gitChanges, setGitChanges] = useState<{
     source: string;
-    commits: { sha: string; message: string; author: string; committed_at: string; url: string }[];
+    commits: {
+      sha: string;
+      message: string;
+      author: string;
+      committed_at: string;
+      url: string;
+      files?: { filename: string; status: string; additions: number; deletions: number }[];
+    }[];
   } | null>(null);
 
   useEffect(() => {
@@ -93,7 +100,14 @@ export default function ScenarioRunnerPage() {
       .then((res) => {
         if (!active) return;
         const commits = Array.isArray(res.commits)
-          ? (res.commits as { sha: string; message: string; author: string; committed_at: string; url: string }[])
+          ? (res.commits as {
+              sha: string;
+              message: string;
+              author: string;
+              committed_at: string;
+              url: string;
+              files?: { filename: string; status: string; additions: number; deletions: number }[];
+            }[])
           : [];
         setGitChanges({ source: String(res.source || "github_api"), commits });
         if (commits[0]) {
@@ -142,8 +156,8 @@ export default function ScenarioRunnerPage() {
     }
   };
 
-  const handleRunCustom = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleRunCustom = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     setRunError(null);
     setCreatedIncidentId(null);
     if (!user) {
@@ -419,6 +433,25 @@ export default function ScenarioRunnerPage() {
               </div>
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--accent-border)] bg-[var(--accent-bg)] px-4 py-3">
+              <div className="text-[13px] text-[var(--text)]">
+                Detected <strong>{parsedResult.error_lines}</strong> real error(s) (flag{" "}
+                <span className="font-mono font-semibold text-[var(--accent)]">
+                  {parsedResult.dominant_flag}
+                </span>
+                ). Ready for AI Root-Cause &amp; Self-Fix.
+              </div>
+              <button
+                type="button"
+                disabled={runningCode === "custom"}
+                onClick={() => void handleRunCustom()}
+                className="ops-btn ops-btn-primary h-9 px-4 text-[13px] shrink-0"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {runningCode === "custom" ? "Starting AI Fixer..." : "Create Incident & Run AI Self-Fix"}
+              </button>
+            </div>
+
             <div className="ops-table-wrap">
               <table className="ops-table min-w-[700px]">
                 <thead>
@@ -494,6 +527,20 @@ export default function ScenarioRunnerPage() {
                   <span className="text-[var(--text-muted)] truncate max-w-[120px]">{c.author}</span>
                 </div>
                 <div className="text-[12.5px] text-[var(--text)] line-clamp-2">{c.message}</div>
+                {c.files && c.files.length > 0 && (
+                  <div className="pt-1.5 mt-1 border-t border-[var(--border)] space-y-0.5">
+                    {c.files.slice(0, 3).map((f) => (
+                      <div key={f.filename} className="flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--text-muted)]">
+                        <span className="truncate">{f.filename}</span>
+                        <span className="shrink-0">
+                          <span className="text-[var(--accent)]">+{f.additions}</span>
+                          {" / "}
+                          <span className="text-[var(--danger)]">-{f.deletions}</span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </a>
             ))}
           </div>

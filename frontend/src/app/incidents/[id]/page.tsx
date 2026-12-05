@@ -599,11 +599,35 @@ export default function IncidentWorkspacePage() {
               nextActionLabel = t("inc.plan.approveExecute");
               onNextAction = () => handleApproveAction(firstAction.id);
             } else if (incident.status === "ATTRIBUTED" && incident.plan.length === 0) {
-              nextTitle = "Human Decision: Propose Fix";
+              nextTitle = "AI Ready: Propose Safe Recovery Fix";
               nextDesc =
-                "Root cause is identified. Open Recommended Fix to propose and apply the rollback or circuit-breaker fix.";
-              nextActionLabel = "Open Recommended Fix";
-              onNextAction = () => setActiveTab("plan");
+                "Root cause is identified. Generate a guarded recovery plan (e.g., rollback or pool restore) and run the 8 safety checks.";
+              nextActionLabel = "Propose AI Recovery Plan";
+              onNextAction = async () => {
+                if (!user || !isUuid) {
+                  setActiveTab("plan");
+                  return;
+                }
+                setBusyOp(true);
+                try {
+                  await createPlanRequest(incident.id, {
+                    ladder_step: "roll_back",
+                    action_type: "roll_back",
+                    target: incident.attribution.objectName || incident.service,
+                    parameters: { source: "ai_guided_stepper" },
+                    idempotency_key: `idem-${incident.id.slice(0, 8)}-${Date.now()}`,
+                  });
+                  await syncLiveIncident();
+                  setActiveTab("plan");
+                  setActionFeedback("Recovery plan proposed and checked against 8 safety guards. Review & approve below.");
+                } catch (err) {
+                  if (err instanceof ApiError) {
+                    setActionFeedback(`${err.status} ${err.code}: ${err.message}`);
+                  }
+                } finally {
+                  setBusyOp(false);
+                }
+              };
             } else if (incident.trajectory.length === 0 && !isApprovedOrBeyond) {
               nextTitle = "Run AI Root-Cause Investigation";
               nextDesc =
