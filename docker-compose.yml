@@ -2,10 +2,6 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          memory: 256m
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-chabagan}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chabagan_local_dev}
@@ -25,10 +21,6 @@ services:
       context: .
       dockerfile: Dockerfile.backend
     profiles: ["core"]
-    deploy:
-      resources:
-        limits:
-          memory: 256m
     environment:
       INSTANCE_ID: api-1
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-chabagan}:${POSTGRES_PASSWORD:-chabagan_local_dev}@postgres:5432/${POSTGRES_DB:-chabagan_ops}
@@ -65,10 +57,6 @@ services:
       context: .
       dockerfile: Dockerfile.backend
     profiles: ["core"]
-    deploy:
-      resources:
-        limits:
-          memory: 256m
     environment:
       INSTANCE_ID: api-2
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-chabagan}:${POSTGRES_PASSWORD:-chabagan_local_dev}@postgres:5432/${POSTGRES_DB:-chabagan_ops}
@@ -107,10 +95,6 @@ services:
       context: .
       dockerfile: Dockerfile.backend
     profiles: ["core"]
-    deploy:
-      resources:
-        limits:
-          memory: 256m
     environment:
       INSTANCE_ID: worker-1
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-chabagan}:${POSTGRES_PASSWORD:-chabagan_local_dev}@postgres:5432/${POSTGRES_DB:-chabagan_ops}
@@ -127,10 +111,6 @@ services:
   nginx:
     image: nginx:1.27.2-alpine
     profiles: ["core"]
-    deploy:
-      resources:
-        limits:
-          memory: 64m
     ports:
       - "8080:8080"
     volumes:
@@ -146,10 +126,6 @@ services:
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8080}
     profiles: ["core"]
-    deploy:
-      resources:
-        limits:
-          memory: 384m
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
     depends_on:
@@ -158,10 +134,6 @@ services:
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.111.0
     profiles: ["observability"]
-    deploy:
-      resources:
-        limits:
-          memory: 384m
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes:
       - ./infra/otel/otel-collector.yaml:/etc/otelcol/config.yaml:ro
@@ -176,10 +148,6 @@ services:
   prometheus:
     image: prom/prometheus:v2.54.1
     profiles: ["observability"]
-    deploy:
-      resources:
-        limits:
-          memory: 384m
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -194,10 +162,6 @@ services:
   loki:
     image: grafana/loki:3.2.0
     profiles: ["observability"]
-    deploy:
-      resources:
-        limits:
-          memory: 384m
     command: ["-config.file=/etc/loki/local-config.yaml"]
     ports:
       - "3100:3100"
@@ -205,10 +169,6 @@ services:
   tempo:
     image: grafana/tempo:2.6.0
     profiles: ["observability"]
-    deploy:
-      resources:
-        limits:
-          memory: 384m
     command: ["-config.file=/etc/tempo.yaml"]
     volumes:
       - ./infra/tempo/tempo.yaml:/etc/tempo.yaml:ro
