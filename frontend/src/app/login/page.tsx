@@ -510,6 +510,8 @@ function AuthPageInner() {
                       required
                       minLength={6}
                       maxLength={8}
+                      autoComplete="one-time-code"
+                      suppressHydrationWarning
                       placeholder="123456"
                       value={verifyCode}
                       onChange={(e) => setVerifyCode(e.target.value)}
@@ -562,6 +564,8 @@ function AuthPageInner() {
                       type="text"
                       required
                       minLength={2}
+                      autoComplete="name"
+                      suppressHydrationWarning
                       placeholder="e.g. Rafiq Ahmed"
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
@@ -581,6 +585,8 @@ function AuthPageInner() {
                     id="auth-email"
                     type="email"
                     required
+                    autoComplete="email"
+                    suppressHydrationWarning
                     placeholder="operator@kolapatapay.demo"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -692,6 +698,8 @@ function AuthPageInner() {
                       type={showPassword ? "text" : "password"}
                       required
                       minLength={mode === "signup" ? 8 : 1}
+                      autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                      suppressHydrationWarning
                       placeholder={mode === "signup" ? "At least 8 characters" : "Enter password"}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
